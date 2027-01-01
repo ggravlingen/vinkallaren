@@ -1,0 +1,10 @@
+configuration:
+  bedrock_api_key:
+    name: Bedrock API-nyckel
+    description: Används för att läsa etiketter. Lämna tomt för att fylla i vinerna för hand.
+  aws_region:
+    name: AWS-region
+    description: Regionen som nyckeln hör till, t.ex. eu-north-1 (Stockholm).
+  model:
+    name: Modell
+    description: Modellens id i Bedrock. Prefixet eu. håller behandlingen inom EU.

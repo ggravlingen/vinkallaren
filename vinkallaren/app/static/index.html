@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Vinkällaren</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <nav aria-label="Sidor">
+      <button type="button" data-view="home">Hemma</button>
+      <button type="button" data-view="log">Druckit</button>
+    </nav>
+    <button type="button" id="add" class="primary">Lägg till</button>
+  </div>
+</header>
+<main class="wrap">
+  <section id="home">
+    <p id="summary"></p>
+    <div id="tools">
+      <input type="search" id="q" placeholder="Sök vin, region eller druva" aria-label="Sök">
+      <div class="row">
+        <button type="button" id="ready" aria-pressed="false">Drick nu</button>
+        <button type="button" id="more" aria-expanded="false" aria-controls="filters">Filter</button>
+        <select id="sort" aria-label="Sortera">
+          <option value="window">Dricks först</option>
+          <option value="name">Namn</option>
+          <option value="new">Senast tillagd</option>
+        </select>
+      </div>
+      <div class="row" id="filters" hidden>
+        <select id="f-type" aria-label="Typ"></select>
+        <select id="f-country" aria-label="Land"></select>
+        <select id="f-grape" aria-label="Druva"></select>
+        <select id="f-status" aria-label="Drickstatus"></select>
+      </div>
+    </div>
+    <ul id="wines" class="list"></ul>
+    <p class="empty" id="home-empty" role="status"></p>
+  </section>
+  <section id="log" hidden>
+    <ul id="tastings" class="list"></ul>
+    <p class="empty" id="log-empty" role="status"></p>
+    <p class="export">Spara en kopia: <a href="api/export/viner.csv" download>viner</a>, <a href="api/export/druckit.csv" download>druckit</a> (CSV)</p>
+  </section>
+</main>
+
+<dialog id="wine" aria-labelledby="wine-title"></dialog>
+
+<dialog id="edit" aria-labelledby="edit-title">
+  <form id="edit-form" novalidate>
+    <div class="bar"><h2 id="edit-title"></h2><button type="button" data-close>Avbryt</button></div>
+    <div class="body">
+      <div id="photo-box">
+        <img id="photo" alt="Vinets etikett" hidden>
+        <div class="row">
+          <label class="button primary">Fota etiketten<input type="file" accept="image/*" capture="environment"></label>
+          <label class="button">Välj bild<input type="file" accept="image/*"></label>
+        </div>
+        <p id="reading" role="status"></p>
+      </div>
+      <label>Producent<input name="producer" maxlength="200" autocomplete="off" list="producers"></label>
+      <label>Namn<input name="name" maxlength="200" autocomplete="off"></label>
+      <div class="pair">
+        <label>Årgång<input name="vintage" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Utan"></label>
+        <label>Antal flaskor<input name="quantity" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+      </div>
+      <div class="pair">
+        <label>Typ<select name="type"></select></label>
+        <label>Land<input name="country" maxlength="100" autocomplete="off" list="countries"></label>
+      </div>
+      <label>Region<input name="region" maxlength="200" autocomplete="off" list="regions"></label>
+      <label>Druvor, med komma emellan<input name="grapes" maxlength="300" autocomplete="off"></label>
+      <div class="pair">
+        <label>Drick från år<input name="drink_from" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+        <label>Drick till år<input name="drink_to" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+      </div>
+      <label class="check" id="estimated"><input type="checkbox" name="drink_estimated">Åren är en uppskattning av AI</label>
+      <label>Anteckning<textarea name="note" rows="3" maxlength="5000"></textarea></label>
+      <div id="duplicate" class="notice" role="alert" hidden></div>
+      <p class="error" id="edit-error" role="alert"></p>
+    </div>
+    <div class="foot"><button class="primary" id="save">Spara</button></div>
+  </form>
+  <datalist id="producers"></datalist><datalist id="countries"></datalist><datalist id="regions"></datalist>
+</dialog>
+
+<dialog id="drink" aria-labelledby="drink-title">
+  <form id="drink-form" novalidate>
+    <div class="bar"><h2 id="drink-title"></h2><button type="button" data-close>Avbryt</button></div>
+    <div class="body">
+      <p id="drink-wine" class="dim"></p>
+      <fieldset><legend>Betyg (frivilligt)</legend><div id="rating"></div></fieldset>
+      <label>Anteckning (frivilligt)<textarea name="note" rows="3" maxlength="5000"></textarea></label>
+      <label>Datum<input type="date" name="date"></label>
+      <p class="error" id="drink-error" role="alert"></p>
+    </div>
+    <div class="foot"><button type="button" id="undo" class="danger">Ta bort och lägg tillbaka flaskan</button><button class="primary">Spara</button></div>
+  </form>
+</dialog>
+
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
