@@ -34,6 +34,24 @@ Läser modellen fel ofta, prova en annan. Kontrollera alltid årgång och drickf
 
 Åren från AI är en uppskattning och märks så tills du ändrar dem eller bockar ur rutan.
 
+## Kö för foton
+Fota med telefonens vanliga kamera, en bild per vin. Det fungerar utan internet.
+
+1. Tryck på **Lägg till** och sedan **Flera bilder till kön** när du är uppkopplad, och välj bilderna.
+2. Håll sidan öppen tills alla är skickade. Därefter läser appen etiketterna på egen hand.
+3. Öppna fliken **Kö**, tryck på en bild, kontrollera uppgifterna och spara.
+
+Inget blir ett vin förrän du har sparat det. Bilden försvinner ur kön när vinet är sparat.
+
+## Fotomall
+Efter varje foto passar du in flaskan i en kontur. Dra för att flytta, nyp eller använd reglaget för att
+zooma och räta upp vid behov. Resultatet är alltid 600 × 1200 punkter.
+
+För att bilderna ska bli lika: ta med hela flaskan, vrid etiketten rakt mot kameran, håll telefonen i höjd
+med flaskans mitt och fota på samma plats varje gång.
+
+Originalet sparas också. AI läser det, och du kan göra om inpassningen med **Ändra** och **Passa in bilden**.
+
 ## Mat
 AI:n föreslår maträtter och förklarar varför de passar när den läser etiketten. Det är förslag som
 du kan ändra. Viner som lades in före version 1.1.0 får förslag med **Ny AI-analys**.

@@ -13,7 +13,7 @@ import httpx
 
 from .wine import TYPES
 
-PROMPT = """Bilden ska föreställa etiketten på en vinflaska. Svara med enbart ett JSON-objekt, \
+PROMPT = """Bilden ska föreställa en vinflaska. Läs etiketten. Svara med enbart ett JSON-objekt, \
 utan förklaring, med exakt dessa fält:
 
 {{"is_wine": true, "producer": "", "name": "", "vintage": 2020, "type": "", "country": "", \

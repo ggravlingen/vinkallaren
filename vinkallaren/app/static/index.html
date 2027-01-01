@@ -13,6 +13,7 @@
     <nav aria-label="Sidor">
       <button type="button" data-view="home">Hemma</button>
       <button type="button" data-view="log">Druckit</button>
+      <button type="button" data-view="queue" id="queue-tab" hidden></button>
     </nav>
     <button type="button" id="add" class="primary">Lägg till</button>
   </div>
@@ -46,6 +47,10 @@
     <p class="empty" id="log-empty" role="status"></p>
     <p class="export">Spara en kopia: <a href="api/export/viner.csv" download>viner</a>, <a href="api/export/druckit.csv" download>druckit</a> (CSV)</p>
   </section>
+  <section id="queue" hidden>
+    <p id="queue-info" role="status"></p>
+    <ul id="queued" class="list"></ul>
+  </section>
 </main>
 
 <dialog id="wine" aria-labelledby="wine-title"></dialog>
@@ -55,12 +60,13 @@
     <div class="bar"><h2 id="edit-title"></h2><button type="button" data-close>Avbryt</button></div>
     <div class="body">
       <div id="photo-box">
-        <img id="photo" alt="Vinets etikett" hidden>
+        <img id="photo" alt="Vinets bild" hidden>
         <div class="row">
-          <label class="button primary">Fota etiketten<input type="file" accept="image/*" capture="environment"></label>
+          <label class="button primary">Fota flaskan<input type="file" accept="image/*" capture="environment"></label>
           <label class="button">Välj bild<input type="file" accept="image/*"></label>
         </div>
-        <div class="row"><button type="button" id="again" hidden>Ny AI-analys av etiketten</button></div>
+        <div class="row" id="many"><label class="button">Flera bilder till kön<input type="file" accept="image/*" multiple></label></div>
+        <div class="row"><button type="button" id="reframe" hidden>Passa in bilden</button><button type="button" id="again" hidden>Ny AI-analys</button></div>
         <p id="reading" role="status"></p>
         <div id="changes" class="notice" hidden></div>
       </div>
@@ -96,6 +102,37 @@
     <div class="foot"><button class="primary" id="save">Spara</button></div>
   </form>
   <datalist id="producers"></datalist><datalist id="countries"></datalist><datalist id="regions"></datalist><datalist id="stores"></datalist>
+</dialog>
+
+<dialog id="frame" aria-labelledby="frame-title">
+  <div class="bar"><h2 id="frame-title">Passa in flaskan</h2><button type="button" data-close>Hoppa över</button></div>
+  <div class="body">
+    <div id="stage">
+      <div>
+        <canvas id="frame-canvas" width="600" height="1200" role="img" aria-label="Bilden bakom en flaskkontur"></canvas>
+        <svg viewBox="0 0 600 1200" aria-hidden="true">
+          <path class="shade" fill-rule="evenodd" d="M0 0H600V1200H0ZM252 80H348V330C348 400 435 420 435 520V1095Q435 1120 410 1120H190Q165 1120 165 1095V520C165 420 252 400 252 330Z"/>
+          <path class="outline" d="M252 80H348V330C348 400 435 420 435 520V1095Q435 1120 410 1120H190Q165 1120 165 1095V520C165 420 252 400 252 330Z"/>
+          <path class="marks" d="M0 80H600M0 1120H600"/>
+        </svg>
+      </div>
+    </div>
+    <p class="dim">Dra och zooma tills flaskan når från linje till linje.</p>
+    <div class="pair">
+      <label>Zooma<input type="range" id="zoom" min="0" max="1" step="0.001"></label>
+      <label>Räta upp<input type="range" id="tilt" min="-15" max="15" step="0.1"></label>
+    </div>
+    <details><summary>Så blir bilderna lika</summary>
+      <ul>
+        <li>Ta med hela flaskan, med lite luft ovanför och under</li>
+        <li>Vrid etiketten rakt mot kameran</li>
+        <li>Håll telefonen upprätt, i höjd med flaskans mitt</li>
+        <li>Fota på samma plats, med samma bakgrund och ljus</li>
+      </ul>
+    </details>
+    <p class="error" id="frame-error" role="alert"></p>
+  </div>
+  <div class="foot"><button type="button" class="primary" id="use-frame">Använd bilden</button></div>
 </dialog>
 
 <dialog id="drink" aria-labelledby="drink-title">

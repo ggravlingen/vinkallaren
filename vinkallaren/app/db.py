@@ -25,6 +25,13 @@ MIGRATIONS = [
     ALTER TABLE wines ADD COLUMN food TEXT NOT NULL DEFAULT '';
     ALTER TABLE wines ADD COLUMN food_why TEXT NOT NULL DEFAULT '';
     """,
+    """
+    ALTER TABLE wines ADD COLUMN framed TEXT;
+    CREATE TABLE queue(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      photo TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('väntar','läser','klar','fel')),
+      found TEXT, error TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    """,
 ]
 
 

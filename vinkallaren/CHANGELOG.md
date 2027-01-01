@@ -1,5 +1,11 @@
 # Ändringar
 
+## 1.2.0
+- **Kö för foton:** fota med telefonens vanliga kamera när du saknar täckning och välj alla bilder på en gång senare. AI läser etiketterna medan du gör annat, och du granskar och sparar när det passar
+- **Fotomall:** passa in flaskan i en kontur så att alla bilder får samma storlek, läge och format. Går även på viner du redan har
+- Vinlistan är uppdelad efter typ
+- Säkerhetskopiera före uppdateringen om du vill kunna gå tillbaka. Databasen fungerar inte med äldre versioner efteråt
+
 ## 1.1.1
 - Sök på en maträtt för att hitta viner som passar till. Träfflistan visar vad vinet passar till
 - Artikelnumret länkar till Systembolagets sida för viner som är köpta där
