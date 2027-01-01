@@ -1,5 +1,9 @@
 # Ändringar
 
+## 1.3.1
+- AI-funktionerna tar mindre plats. Guiden är en hopfälld rad, **Om vinet**, på vinets sida
+- **Ny AI-analys** är nu en liten stjärnikon bredvid **Passa in bilden** när du ändrar ett vin
+
 ## 1.3.0
 - **Lär dig mer om vinet:** en guide på vinets sida berättar om vintypen och vad du ska titta, dofta och smaka efter, hur du serverar vinet och ett litet experiment att prova
 - Säkerhetskopiera före uppdateringen om du vill kunna gå tillbaka. Databasen fungerar inte med äldre versioner efteråt

@@ -249,29 +249,29 @@ function windowBar(w) {
 }
 
 const GUIDE = { look: "Titta", smell: "Dofta", taste: "Smaka", serve: "Servera", try: "Prova själv" };
+const spark = () => h("span", { className: "spark" });
 function guideBox(w) {
-  if (!w.guide && !ai) return null;
-  const write = (text) => h("button", { type: "button", onclick: (e) => writeGuide(w, e.currentTarget) }, text);
-  if (!w.guide) return h("div", { className: "row" }, write("Lär dig mer om vinet"));
-  return h("div", { className: "guide" }, h("h3", {}, "Lär känna vinet"), h("p", {}, w.guide.about),
+  if (!w.guide) return ai ? h("button", { type: "button", className: "quiet", onclick: (e) => writeGuide(w, e.currentTarget) }, spark(), "Om vinet") : null;
+  return h("details", { className: "guide" }, h("summary", { className: "quiet" }, spark(), "Om vinet"), h("p", {}, w.guide.about),
     h("dl", {}, Object.entries(GUIDE).filter(([k]) => w.guide[k]).flatMap(([k, label]) => [h("dt", {}, label), h("dd", {}, w.guide[k])])),
-    h("p", { className: "sub" }, "Skrivet av AI utifrån druva, ursprung och ålder. Din flaska kan smaka annorlunda."),
-    ai ? h("div", { className: "row" }, write("Skriv en ny guide")) : null);
+    h("div", { className: "source" }, h("p", { className: "sub" }, "Skrivet av AI utifrån druva, ursprung och ålder. Din flaska kan smaka annorlunda."),
+      ai ? h("button", { type: "button", className: "quiet", ariaLabel: "Skriv om texten", title: "Skriv om texten", onclick: (e) => writeGuide(w, e.currentTarget) }, spark()) : null));
 }
 async function writeGuide(w, button) {
-  const text = button.textContent;
+  const before = [...button.childNodes];
   button.disabled = true;
-  button.textContent = "Skriver …";
+  button.replaceChildren("Skriver …");
   button.classList.add("busy");
   try {
     await api(`wines/${w.id}/guide`, "POST");
     if (!button.isConnected || !$("wine").open) return; // ett annat vin har öppnats
     await openWine(w.id);
-    $("wine").querySelector(".guide")?.scrollIntoView();
+    const guide = $("wine").querySelector(".guide");
+    if (guide) { guide.open = true; guide.scrollIntoView(); }
   } catch (e) {
     toast(e.message);
     button.disabled = false;
-    button.textContent = text;
+    button.replaceChildren(...before);
     button.classList.remove("busy");
   }
 }
@@ -298,7 +298,6 @@ async function openWine(id) {
           h("span", {}, `${t.date}, ${score(t.rating).toLowerCase()}`), t.note ? h("span", { className: "quote" }, t.note) : null)))))) : null,
       h("div", { className: "row" },
         h("button", { type: "button", onclick: () => openEdit(w) }, "Ändra"),
-        ai && w.photo ? h("button", { type: "button", onclick: () => { openEdit(w); analyze(); } }, "Ny AI-analys") : null,
         h("button", { type: "button", className: "danger", onclick: () => removeWine(w) }, "Ta bort vinet"))),
     h("div", { className: "foot" },
       h("button", { type: "button", onclick: () => more(w, 1).catch((e) => toast(e.message)) }, "En till flaska"),
