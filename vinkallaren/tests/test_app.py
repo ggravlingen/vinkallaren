@@ -187,6 +187,89 @@ def test_unused_photos_removed(api, conf):
     assert {p.name for p in (conf.data / "photos").iterdir()} == {kept, new}
 
 
+def test_framed_photo(api, conf):
+    """Originalet finns kvar bredvid den inpassade bilden, och båda städas."""
+    first, a, b = (api.post("/api/photo", content=JPEG).json()["photo"] for _ in range(3))
+    w = add(api, photo=first, framed=a)
+    url = f"/api/wines/{w['id']}"
+    assert api.put(url, json=BAROLO | {"photo": first, "framed": b}).json()["framed"] == b
+    assert {p.name for p in (conf.data / "photos").iterdir()} == {first, b}
+    for p in (conf.data / "photos").iterdir():
+        os.utime(p, (time.time() - 90000,) * 2)
+    main.create_app(conf)
+    assert len(list((conf.data / "photos").iterdir())) == 2
+    assert api.put(url, json=BAROLO | {"framed": "0" * 32 + ".jpg"}).status_code == 404
+    api.delete(url)
+    assert list((conf.data / "photos").iterdir()) == []
+
+
+# --- kön ---
+
+FOUND = {"producer": "G.D. Vajra", "name": "Barolo Albe", "vintage": 2019}
+
+
+def settle(api):
+    for _ in range(200):
+        items = api.get("/api/queue").json()
+        if all(i["status"] in ("klar", "fel") for i in items):
+            return items
+        time.sleep(0.01)
+    raise AssertionError(items)
+
+
+def test_queue(conf):
+    answers = [FOUND, label.LabelError("nej"), ValueError("trasig"), FOUND, FOUND]
+
+    def read(jpeg, _):
+        assert jpeg == JPEG
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    with TestClient(main.create_app(conf, allowed=(), read_label=read)) as api:
+        for _ in range(4):
+            assert api.post("/api/queue", content=JPEG).status_code == 201
+        a, b, c, d = settle(api)
+        assert [i["status"] for i in (a, b, c, d)] == ["klar", "fel", "fel", "klar"]
+        assert (a["found"], b["found"], b["error"]) == (FOUND, None, "nej")
+        api.post(f"/api/queue/{b['id']}/retry")
+        assert settle(api)[1]["found"] == FOUND
+
+        # sparas som vin: posten och bilden byter plats, och kan inte sparas två gånger
+        url = f"/api/wines?queue={a['id']}"
+        w = api.post(url, json=BAROLO | {"photo": a["photo"]}).json()
+        assert [i["id"] for i in settle(api)] == [b["id"], c["id"], d["id"]]
+        assert api.post(url + "&force=true", json=BAROLO).status_code == 404
+        assert len(api.get("/api/wines").json()) == 1
+
+        # finns redan: posten ligger kvar tills flaskan lagts till
+        assert api.post(f"/api/wines?queue={b['id']}", json=BAROLO).status_code == 409
+        assert len(settle(api)) == 3
+        assert api.post(f"/api/wines/{w['id']}/add?queue={b['id']}", json={}).json()["quantity"] == 3
+        assert api.post(f"/api/wines/{w['id']}/add?queue={b['id']}", json={}).status_code == 404
+        assert api.get(f"/api/wines/{w['id']}").json()["quantity"] == 3
+
+        assert api.delete(f"/api/queue/{c['id']}").status_code == 204
+        assert api.get(f"/api/photo/{c['photo']}").status_code == 404
+        assert [i["id"] for i in settle(api)] == [d["id"]]
+        assert api.post("/api/queue", content=b"x").status_code == 415
+
+
+def test_queue_survives_restart(conf):
+    with TestClient(main.create_app(replace(conf, api_key=""), allowed=())) as api:
+        item = api.post("/api/queue", content=JPEG).json()
+    assert (item["status"], item["found"]) == ("klar", None)  # utan nyckel fyller man i själv
+    con = sqlite3.connect(conf.data / "vin.db")
+    con.execute("UPDATE queue SET status='läser'")
+    con.commit()
+    con.close()
+    os.utime(conf.data / "photos" / item["photo"], (time.time() - 90000,) * 2)
+    with TestClient(main.create_app(conf, allowed=(), read_label=lambda *_: FOUND)) as api:
+        assert settle(api)[0]["found"] == FOUND
+        assert api.get(f"/api/photo/{item['photo']}").status_code == 200
+
+
 # --- etikett, med simulerat nätverk ---
 
 ANSWER = {"is_wine": True, "producer": "G.D. Vajra", "name": "Barolo Albe", "vintage": 2019,

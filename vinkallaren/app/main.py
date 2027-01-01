@@ -2,7 +2,9 @@ import csv
 import datetime as dt
 import hashlib
 import io
+import json
 import re
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -23,7 +25,7 @@ MAX_PHOTO = 5_000_000
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 COLUMNS = ("producer", "name", "vintage", "type", "country", "region", "grapes", "drink_from",
            "drink_to", "drink_estimated", "quantity", "note", "photo", "price", "currency", "store",
-           "store_ref", "food", "food_why")
+           "store_ref", "food", "food_why", "framed")
 
 
 class Input(BaseModel):
@@ -63,7 +65,8 @@ class Wine(Purchase):
     note: str = Field("", max_length=5000)
     food: str = Field("", max_length=500)
     food_why: str = Field("", max_length=2000)
-    photo: str | None = Field(None, pattern=rf"^{PHOTO.pattern}$")
+    photo: str | None = Field(None, pattern=rf"^{PHOTO.pattern}$")  # originalet, som AI:n läser
+    framed: str | None = Field(None, pattern=rf"^{PHOTO.pattern}$")  # inpassad i fotomallen, visas
 
     @model_validator(mode="after")
     def check(self):
@@ -148,12 +151,74 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
     def remove_unused_photos():
         """Bilder från formulär som aldrig sparades."""
         with transaction() as con:
-            used = {r[0] for r in con.execute("SELECT photo FROM wines")}
+            used = {r[0] for r in con.execute(
+                "SELECT photo FROM wines UNION SELECT framed FROM wines UNION SELECT photo FROM queue")}
         for path in photos.iterdir():
             if path.name not in used and path.stat().st_mtime < time.time() - 86400:
                 path.unlink()
 
     remove_unused_photos()
+
+    def check_photos(body: Wine):
+        for name in filter(None, (body.photo, body.framed)):
+            photo_path(name)
+
+    def unlink(names):
+        for name in filter(None, names):
+            (photos / name).unlink(missing_ok=True)
+
+    # Kön läses av högst en tråd i taget, som avslutas när inget väntar
+    reader = threading.Lock()
+    reading = False
+
+    def read_next() -> bool:
+        nonlocal reading
+        with reader, transaction() as con:
+            row = con.execute("SELECT * FROM queue WHERE status='väntar' ORDER BY id LIMIT 1").fetchone()
+            if not row:
+                reading = False
+                return False
+            con.execute("UPDATE queue SET status='läser' WHERE id=?", (row["id"],))
+        found, error = None, ""
+        try:
+            found = json.dumps(read_label((photos / row["photo"]).read_bytes(), settings))
+        except label.LabelError as err:
+            error = str(err)
+        except Exception as err:  # en trasig bild får inte stoppa resten av kön
+            print(f"Kön: {type(err).__name__}: {err}", flush=True)
+            error = "Etiketten gick inte att läsa. Försök igen."
+        with transaction() as con:
+            con.execute("UPDATE queue SET status=?,found=?,error=? WHERE id=?",
+                        ("fel" if error else "klar", found, error, row["id"]))
+        return True
+
+    def read_all():
+        nonlocal reading
+        try:
+            while read_next():
+                pass
+        except Exception as err:
+            print(f"Kön stannade: {type(err).__name__}: {err}", flush=True)
+            with reader:
+                reading = False
+
+    def start_reading():
+        nonlocal reading
+        with reader:
+            if reading or not settings.api_key:
+                return
+            reading = True
+        threading.Thread(target=read_all, daemon=True).start()
+
+    with transaction() as con:  # avbrutna av en omstart
+        con.execute("UPDATE queue SET status='väntar' WHERE status='läser'")
+    start_reading()
+
+    def leave_queue(con, qid):
+        """Bilden är hanterad. Är den redan borta har någon annan sparat den."""
+        if qid is not None:
+            find(con, "queue", qid)
+            con.execute("DELETE FROM queue WHERE id=?", (qid,))
 
     @app.get("/api/wines")
     def wines():
@@ -161,15 +226,15 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
             return [public(r) for r in con.execute("SELECT * FROM wines ORDER BY id DESC")]
 
     @app.post("/api/wines", status_code=201)
-    def create(body: Wine, force: bool = False):
-        if body.photo:
-            photo_path(body.photo)
+    def create(body: Wine, force: bool = False, queue: int | None = None):
+        check_photos(body)
         with transaction() as con:
             if not force:
                 wanted = wine.key(body.producer, body.name, body.vintage)
                 for r in con.execute("SELECT * FROM wines"):
                     if wine.key(r["producer"], r["name"], r["vintage"]) == wanted:
                         return JSONResponse({"detail": "Vinet finns redan", "match": public(r)}, 409)
+            leave_queue(con, queue)
             values = body.model_dump()
             cur = con.execute(f"INSERT INTO wines({','.join(COLUMNS)}) "
                               f"VALUES({','.join('?' * len(COLUMNS))})", [values[c] for c in COLUMNS])
@@ -183,30 +248,28 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
 
     @app.put("/api/wines/{wid}")
     def update(wid: int, body: Wine):
-        if body.photo:
-            photo_path(body.photo)
+        check_photos(body)
         with transaction() as con:
-            old = find(con, "wines", wid)["photo"]
+            old = find(con, "wines", wid)
             values = body.model_dump()
             con.execute(f"UPDATE wines SET {','.join(c + '=?' for c in COLUMNS)} WHERE id=?",
                         [*(values[c] for c in COLUMNS), wid])
             result = public(find(con, "wines", wid))
-        if old and old != body.photo:
-            (photos / old).unlink(missing_ok=True)
+        unlink({old["photo"], old["framed"]} - {body.photo, body.framed})
         return result
 
     @app.delete("/api/wines/{wid}", status_code=204)
     def delete(wid: int):
         with transaction() as con:
-            photo = find(con, "wines", wid)["photo"]
+            old = find(con, "wines", wid)
             con.execute("DELETE FROM wines WHERE id=?", (wid,))
-        if photo:
-            (photos / photo).unlink(missing_ok=True)
+        unlink([old["photo"], old["framed"]])
 
     @app.post("/api/wines/{wid}/add")
-    def add(wid: int, body: Add):
+    def add(wid: int, body: Add, queue: int | None = None):
         with transaction() as con:
             find(con, "wines", wid)
+            leave_queue(con, queue)  # bilden städas bort vid nästa start
             con.execute("UPDATE wines SET quantity=quantity+? WHERE id=?", (body.count, wid))
             if body.price is not None:
                 con.execute("UPDATE wines SET price=?,currency=? WHERE id=?",
@@ -234,7 +297,7 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
     def tastings():
         with transaction() as con:
             return [dict(r) for r in con.execute(
-                "SELECT t.*, w.producer, w.name, w.vintage, w.type, w.photo FROM tastings t "
+                "SELECT t.*, w.producer, w.name, w.vintage, w.type, w.photo, w.framed FROM tastings t "
                 "JOIN wines w ON w.id=t.wine_id ORDER BY t.date DESC, t.id DESC")]
 
     @app.put("/api/tastings/{tid}")
@@ -253,8 +316,7 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
             con.execute("DELETE FROM tastings WHERE id=?", (tid,))
             con.execute("UPDATE wines SET quantity=quantity+1 WHERE id=?", (row["wine_id"],))
 
-    @app.post("/api/photo", status_code=201)
-    async def upload(request: Request):
+    async def store(request: Request) -> str:
         data = bytearray()
         async for chunk in request.stream():
             data += chunk
@@ -264,7 +326,46 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
             raise HTTPException(415, "Bilden måste vara en JPEG")
         name = f"{uuid.uuid4().hex}.jpg"
         (photos / name).write_bytes(data)
-        return {"photo": name}
+        return name
+
+    @app.post("/api/photo", status_code=201)
+    async def upload(request: Request):
+        return {"photo": await store(request)}
+
+    def queued(row):
+        return dict(row) | {"found": json.loads(row["found"]) if row["found"] else None}
+
+    @app.get("/api/queue")
+    def queue_list():
+        with transaction() as con:
+            return [queued(r) for r in con.execute("SELECT * FROM queue ORDER BY id")]
+
+    @app.post("/api/queue", status_code=201)
+    async def enqueue(request: Request):
+        name = await store(request)
+        with transaction() as con:
+            cur = con.execute("INSERT INTO queue(photo,status) VALUES(?,?)",
+                              (name, "väntar" if settings.api_key else "klar"))
+            row = queued(find(con, "queue", cur.lastrowid))
+        start_reading()
+        return row
+
+    @app.post("/api/queue/{qid}/retry")
+    def retry(qid: int):
+        with transaction() as con:
+            find(con, "queue", qid)
+            if settings.api_key:
+                con.execute("UPDATE queue SET status='väntar',error='' WHERE id=? AND status='fel'", (qid,))
+            row = queued(find(con, "queue", qid))
+        start_reading()
+        return row
+
+    @app.delete("/api/queue/{qid}", status_code=204)
+    def dequeue(qid: int):
+        with transaction() as con:
+            old = find(con, "queue", qid)
+            con.execute("DELETE FROM queue WHERE id=?", (qid,))
+        unlink([old["photo"]])
 
     @app.get("/api/photo/{name}")
     def photo(name: str):

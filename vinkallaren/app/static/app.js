@@ -1,10 +1,12 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const TYPES = ["rött", "vitt", "rosé", "mousserande", "sött", "starkvin"];
+const GROUPS = [...TYPES, ""];
+const GROUP = { "rött": "Röda", "vitt": "Vita", "rosé": "Rosé", "mousserande": "Mousserande", "sött": "Söta", "starkvin": "Starkviner", "": "Utan typ" };
 const STATUS = { nu: "Drick nu", snart: "Drick snart", vänta: "Vänta", passerat: "Passerat", okänt: "Inget drickfönster" };
 const CURRENCIES = ["SEK", "EUR", "DKK", "NOK", "USD", "GBP", "CHF", "CZK", "HUF", "PLN", "AUD", "NZD", "ZAR", "CAD", "JPY"];
 const collator = new Intl.Collator("sv");
-let wines = [], ai = false, editing = null, photo = null, drinking = null, rating = null, reading = 0;
+let wines = [], ai = false, editing = null, photo = null, framed = null, fromQueue = null, drinking = null, rating = null, reading = 0;
 
 // Text läggs alltid in som textnoder, aldrig som HTML
 function h(tag, props = {}, ...children) {
@@ -69,8 +71,8 @@ const shopLink = (w) => {
   return /systembolaget/i.test(w.store) && /^\d+$/.test(number)
     ? h("a", { href: `https://www.systembolaget.se/produkt/vin/${number}/`, target: "_blank", rel: "noopener noreferrer", ariaLabel: `${w.store_ref}, öppna hos Systembolaget` }, w.store_ref) : w.store_ref;
 };
-const picture = (w) => w.photo
-  ? h("img", { className: "pic", src: `api/photo/${w.photo}`, alt: "", loading: "lazy" })
+const picture = (w) => w.framed || w.photo
+  ? h("img", { className: "pic", src: `api/photo/${w.framed || w.photo}`, alt: "", loading: "lazy" })
   : h("span", { className: "pic", ariaHidden: "true" }, (title(w)[0] || "").toUpperCase());
 
 // --- Hemma ---
@@ -118,15 +120,19 @@ function showHome() {
   $("summary").hidden = $("tools").hidden = !home.length;
   $("home-empty").textContent = !home.length ? "Inga flaskor hemma än. Tryck på Lägg till och fota din första etikett."
     : !shown.length ? "Inga viner passar sökningen." : "";
-  $("wines").replaceChildren(...shown.map((w) => h("li", {}, h("button", { type: "button", className: "item", onclick: () => openWine(w.id) },
+  const item = (w) => h("li", {}, h("button", { type: "button", className: "item", onclick: () => openWine(w.id) },
     picture(w),
     h("span", { className: "txt" },
       h("span", { className: "title" }, full(w)),
-      h("span", { className: "sub" }, [capital(w.type), w.region || w.country].filter(Boolean).join(", ")),
+      w.region || w.country ? h("span", { className: "sub" }, w.region || w.country) : null,
       w.status === "okänt" ? null : h("span", { className: "sub" }, h("span", { className: `tag ${w.status}` }, STATUS[w.status]), ` ${years(w)}`),
       // Visar varför vinet kom med när man söker på mat
       words.some((x) => w.food.toLocaleLowerCase("sv").includes(x)) ? h("span", { className: "sub" }, `Passar till: ${w.food}`) : null),
-    h("span", { className: "count" }, `${w.quantity}`, h("small", {}, " st"))))));
+    h("span", { className: "count" }, `${w.quantity}`, h("small", {}, " st"))));
+  const groups = GROUPS.map((t) => [t, shown.filter((w) => w.type === t)]).filter(([, list]) => list.length);
+  $("wines").replaceChildren(...groups.map(([t, list]) => h("section", {},
+    h("h2", { className: "group" }, GROUP[t], h("span", {}, bottles(sum(list)))),
+    h("ul", { className: "list" }, list.map(item)))));
 }
 
 // --- Druckit ---
@@ -144,16 +150,89 @@ async function showLog() {
 }
 
 async function refresh() {
-  wines = await api("wines");
+  [wines] = await Promise.all([api("wines"), loadQueue()]);
   showHome();
   if (!$("log").hidden) await showLog();
 }
 async function view(name) {
-  for (const id of ["home", "log"]) $(id).hidden = id !== name;
+  for (const id of ["home", "log", "queue"]) $(id).hidden = id !== name;
   for (const b of document.querySelectorAll("[data-view]")) b.toggleAttribute("aria-current", b.dataset.view === name);
   document.querySelector("main").scrollTop = 0;
   await refresh();
 }
+
+// --- Kön: foton som väntar på att bli viner ---
+
+const QUEUE = { "väntar": "Väntar på att läsas", "läser": "Läser etiketten …", klar: "Klar att granska", fel: "Gick inte att läsa" };
+let queue = [], sending = [], isSending = false, queueRun = 0, queueShown = "";
+async function loadQueue() {
+  const run = ++queueRun;
+  const list = await api("queue");
+  if (run !== queueRun) return; // ett nyare svar är på väg
+  queue = list;
+  showQueue();
+}
+function showQueue() {
+  const count = queue.length + sending.length;
+  $("queue-tab").hidden = !count;
+  $("queue-tab").textContent = `Kö ${count}`;
+  if (!count && !$("queue").hidden) view("home").catch((e) => toast(e.message));
+  const failed = sending.filter((s) => s.error).length, left = sending.length - failed;
+  $("queue-info").textContent = left ? `Skickar bilder, ${left} kvar. Håll sidan öppen tills alla är skickade.`
+    : failed ? `${failed} ${failed === 1 ? "bild" : "bilder"} kunde inte skickas. Håll sidan öppen och försök igen.`
+    : "Tryck på en bild för att granska och spara vinet.";
+  const state = JSON.stringify([queue, sending.map((s) => [s.url, s.error])]);
+  if (state === queueShown) return; // rör inte listan i onödan, då behåller knapparna fokus
+  queueShown = state;
+  const side = (...buttons) => h("div", { className: "side" }, buttons);
+  const button = (text, onclick, className = "") => h("button", { type: "button", className, onclick }, text);
+  $("queued").replaceChildren(
+    ...queue.map((q) => h("li", {},
+      h("button", { type: "button", className: "item", disabled: q.status === "väntar" || q.status === "läser", onclick: () => openQueued(q) },
+        h("img", { className: "pic", src: `api/photo/${q.photo}`, alt: "" }),
+        h("span", { className: "txt" },
+          h("span", { className: "title" }, q.found ? full(q.found) : "Nytt vin"),
+          h("span", { className: `sub${q.status === "läser" ? " busy" : ""}` }, q.found || q.status !== "klar" ? QUEUE[q.status] : "Fyll i uppgifterna själv"),
+          q.error ? h("span", { className: "sub" }, q.error) : null)),
+      side(q.status === "fel" && ai ? button("Läs igen", () => api(`queue/${q.id}/retry`, "POST").then(loadQueue).catch((e) => toast(e.message))) : null,
+        button("Ta bort", () => removeQueued(q), "danger")))),
+    ...sending.map((s, i) => h("li", {},
+      h("div", { className: "item" }, h("img", { className: "pic", src: s.url, alt: "" }),
+        h("span", { className: "txt" }, h("span", { className: "title" }, s.file.name || `Bild ${i + 1}`),
+          h("span", { className: "sub" }, s.error || "Väntar på att skickas"))),
+      s.error ? side(button("Försök igen", () => { s.error = ""; sendPhotos(); }),
+        button("Ta bort", () => { drop(s); showQueue(); }, "danger")) : null)));
+}
+function drop(s) {
+  sending = sending.filter((x) => x !== s);
+  URL.revokeObjectURL(s.url);
+}
+async function sendPhotos() {
+  showQueue();
+  if (isSending) return;
+  isSending = true;
+  for (let s; (s = sending.find((x) => !x.error));) {
+    try {
+      await api("queue", "POST", await shrink(s.file));
+      drop(s);
+      await loadQueue().catch(() => {});
+    } catch (e) { s.error = e.message; }
+    showQueue();
+  }
+  isSending = false;
+}
+async function removeQueued(q) {
+  if (!confirm(`Ta bort ${q.found ? `bilden av ${full(q.found)}` : "bilden"} ur kön? Det går inte att ångra.`)) return;
+  try { await api(`queue/${q.id}`, "DELETE"); } catch (e) { toast(e.message); }
+  await loadQueue().catch((e) => toast(e.message));
+}
+function openQueued(q) {
+  openEdit(null, q);
+  openFrame();
+}
+setInterval(() => {
+  if (!document.hidden && !$("queue").hidden && queue.some((q) => q.status === "väntar" || q.status === "läser")) loadQueue().catch(() => {});
+}, 5000);
 
 // --- Ett vin ---
 
@@ -177,7 +256,7 @@ async function openWine(id) {
   dialog.replaceChildren(
     h("div", { className: "bar" }, h("h2", { id: "wine-title" }, full(w)), h("button", { type: "button", onclick: () => dialog.close() }, "Stäng")),
     h("div", { className: "body" },
-      w.photo ? h("img", { className: "big", src: `api/photo/${w.photo}`, alt: "Vinets etikett" }) : null,
+      w.photo ? h("img", { className: "big", src: `api/photo/${w.framed || w.photo}`, alt: "Vinets bild" }) : null,
       h("p", {}, h("b", {}, w.quantity ? `${bottles(w.quantity)} hemma` : "Inga flaskor hemma")),
       w.status === "okänt" ? null : h("div", {}, h("span", { className: `tag ${w.status}` }, STATUS[w.status]), ` ${years(w)}`,
         w.drink_estimated ? h("span", { className: "dim" }, " (uppskattat av AI)") : null, windowBar(w)),
@@ -199,8 +278,8 @@ async function openWine(id) {
   dialog.scrollTop = 0;
 }
 
-async function more(w, count, purchase = {}) {
-  const now = await api(`wines/${w.id}/add`, "POST", { count, ...purchase });
+async function more(w, count, purchase = {}, query = "") {
+  const now = await api(`wines/${w.id}/add${query}`, "POST", { count, ...purchase });
   await refresh();
   if ($("wine").open) await openWine(w.id);
   toast(`Nu har du ${bottles(now.quantity)}`);
@@ -226,26 +305,31 @@ function fill(values) {
   }
   $("estimated").hidden = !form.elements.drink_estimated.checked;
 }
-function showPhoto(name) {
+function showPhoto(name, fitted = null) {
   photo = name;
+  framed = fitted;
   $("photo").hidden = !name;
   $("again").hidden = !(name && ai);
-  if (name) $("photo").src = `api/photo/${name}`; else $("photo").removeAttribute("src");
+  $("reframe").hidden = !name;
+  if (name) $("photo").src = `api/photo/${fitted || name}`; else $("photo").removeAttribute("src");
 }
 function readingText(text = "", kind = "") { $("reading").textContent = text; $("reading").className = kind; }
 
-function openEdit(w) {
+function openEdit(w, queued = null) {
   editing = w ?? null;
+  fromQueue = queued;
   reading++; // ett svar som är på väg hör till ett annat formulär
   form.reset();
   options(form.elements.type, "Välj", TYPES.map((t) => [t, capital(t)]));
   const used = wines.filter((x) => x.currency).map((x) => x.currency); // senast tillagda vinet först
   options(form.elements.currency, "Välj", [...new Set([...CURRENCIES, ...used])].map((c) => [c, c]));
-  fill({ quantity: 1, drink_estimated: false, ...w, currency: w?.currency || used[0] || "SEK" });
+  fill({ quantity: 1, drink_estimated: false, ...(w ?? queued?.found), currency: w?.currency || used[0] || "SEK" });
   if (w?.price) form.elements.price.value = `${w.price}`.replace(".", ",");
   $("changes").hidden = true;
-  showPhoto(w?.photo ?? null);
-  readingText(w || ai ? "" : "Lägg in en Bedrock-nyckel i appens inställningar så fyller AI i uppgifterna från bilden.");
+  showPhoto(w?.photo ?? queued?.photo ?? null, w?.framed);
+  $("many").hidden = !!(w || queued);
+  if (queued) readingText(queued.found ? "Kontrollera uppgifterna innan du sparar." : queued.error, queued.found ? "" : "bad");
+  else readingText(w || ai ? "" : "Lägg in en Bedrock-nyckel i appens inställningar så fyller AI i uppgifterna från bilden.");
   for (const [id, key] of [["producers", "producer"], ["countries", "country"], ["regions", "region"], ["stores", "store"]])
     $(id).replaceChildren(...unique(wines.map((x) => x[key])).map((v) => new Option("", v)));
   $("edit-title").textContent = w ? "Ändra vin" : "Lägg till vin";
@@ -260,14 +344,16 @@ async function shrink(file) {
   let image;
   try { image = await createImageBitmap(file, { imageOrientation: "from-image" }); }
   catch { throw new Error("Bilden gick inte att öppna. Försök med en annan."); }
-  const scale = Math.min(1, 1500 / Math.max(image.width, image.height));
+  const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
   const canvas = h("canvas", { width: Math.round(image.width * scale), height: Math.round(image.height * scale) });
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("Bilden gick inte att läsa."))), "image/jpeg", 0.85));
+  image.close(); // annars tar minnet slut på telefonen när många bilder skickas
+  return jpeg(canvas);
 }
+const jpeg = (from) => new Promise((ok, no) => from.toBlob((b) => (b ? ok(b) : no(new Error("Bilden gick inte att läsa."))), "image/jpeg", 0.85));
 
 async function usePhoto(file) {
   const run = ++reading;
@@ -278,6 +364,7 @@ async function usePhoto(file) {
     const { photo: name } = await api("photo", "POST", await shrink(file));
     if (run !== reading) return;
     showPhoto(name);
+    openFrame();
     if (!wanted) return readingText();
   } catch (e) {
     if (run === reading) readingText(`${e.message} Du kan också fylla i uppgifterna själv.`, "bad");
@@ -287,6 +374,91 @@ async function usePhoto(file) {
   }
   if (run === reading) await analyze();
 }
+
+// --- Fotomall: bilden beskärs alltid till samma format, med flaskan på samma plats ---
+
+const canvas = $("frame-canvas"), W = canvas.width, H = canvas.height, MAX_ZOOM = 6;
+// x och y är bildens mittpunkt räknat från ramens, scale är ramens pixlar per bildpixel
+let fit = null;
+function drawFrame() {
+  const { image, angle } = fit, cos = Math.cos(angle), sin = Math.sin(angle);
+  // Ramens halva bredd och höjd sedda längs bildens axlar. Bilden måste alltid täcka dem.
+  const halfW = (W * Math.abs(cos) + H * Math.abs(sin)) / 2, halfH = (W * Math.abs(sin) + H * Math.abs(cos)) / 2;
+  const min = Math.max((2 * halfW) / image.width, (2 * halfH) / image.height);
+  const scale = fit.scale = Math.min(Math.max(fit.scale, min), min * MAX_ZOOM);
+  const clamp = (v, limit) => Math.min(Math.max(v, -limit), limit);
+  const u = clamp(fit.x * cos + fit.y * sin, Math.max(0, (image.width * scale) / 2 - halfW));
+  const v = clamp(fit.y * cos - fit.x * sin, Math.max(0, (image.height * scale) / 2 - halfH));
+  fit.x = u * cos - v * sin;
+  fit.y = u * sin + v * cos;
+  $("zoom").value = Math.log(scale / min) / Math.log(MAX_ZOOM);
+  fit.min = min;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, W, H);
+  ctx.translate(W / 2 + fit.x, H / 2 + fit.y);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(image, -image.width / 2, -image.height / 2);
+}
+// Zoomar kring en punkt i ramen, räknat från mitten
+function zoomTo(scale, px = 0, py = 0) {
+  const next = Math.min(Math.max(scale, fit.min), fit.min * MAX_ZOOM), ratio = next / fit.scale;
+  fit.x = px + (fit.x - px) * ratio;
+  fit.y = py + (fit.y - py) * ratio;
+  fit.scale = next;
+}
+async function openFrame() {
+  const name = photo, image = new Image();
+  image.src = `api/photo/${name}`;
+  try { await image.decode(); } catch { return toast("Bilden gick inte att öppna."); }
+  if (photo !== name || !$("edit").open) return;
+  fit = { name, image, x: 0, y: 0, scale: 0, angle: 0 };
+  $("tilt").value = 0;
+  $("frame-error").textContent = "";
+  $("use-frame").disabled = false;
+  if (!$("frame").open) $("frame").showModal();
+  $("frame").scrollTop = 0;
+  drawFrame();
+}
+$("zoom").oninput = () => { zoomTo(fit.min * MAX_ZOOM ** $("zoom").value); drawFrame(); };
+$("tilt").oninput = () => { fit.angle = ($("tilt").value * Math.PI) / 180; drawFrame(); };
+
+const fingers = new Map();
+const stage = $("stage");
+function spot(e) {
+  const r = canvas.getBoundingClientRect(), k = W / r.width;
+  return { x: (e.clientX - r.left) * k - W / 2, y: (e.clientY - r.top) * k - H / 2 };
+}
+stage.onpointerdown = (e) => { stage.setPointerCapture(e.pointerId); fingers.set(e.pointerId, spot(e)); };
+stage.onpointerup = stage.onpointercancel = (e) => fingers.delete(e.pointerId);
+stage.onpointermove = (e) => {
+  if (!fingers.has(e.pointerId)) return;
+  const measure = () => {
+    const [a, b = a] = [...fingers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+  const before = measure();
+  fingers.set(e.pointerId, spot(e));
+  const now = measure();
+  if (before.gap && now.gap) zoomTo((fit.scale * now.gap) / before.gap, before.x, before.y);
+  fit.x += now.x - before.x;
+  fit.y += now.y - before.y;
+  drawFrame();
+};
+$("frame").addEventListener("close", () => fingers.clear());
+$("use-frame").onclick = async () => {
+  $("use-frame").disabled = true;
+  $("frame-error").textContent = "";
+  const { name } = fit;
+  try {
+    const { photo: fitted } = await api("photo", "POST", await jpeg(canvas));
+    if (photo === name && $("frame").open) { showPhoto(name, fitted); $("frame").close(); }
+  } catch (e) { $("frame-error").textContent = e.message; }
+  finally { $("use-frame").disabled = false; }
+};
 
 // Fyller i formuläret från etiketten. Inget sparas förrän du trycker på Spara.
 const LABELS = { producer: "Producent", name: "Namn", vintage: "Årgång", type: "Typ", country: "Land", region: "Region", grapes: "Druvor", window: "Drickfönster", food: "Passar till", food_why: "Varför det passar" };
@@ -346,7 +518,7 @@ function values() {
   const cost = v.price.replace(/\s/g, "").replace(",", ".");
   if (cost && !/^\d+(\.\d{1,2})?$/.test(cost)) throw new Error("Pris per flaska ska vara ett belopp, t.ex. 249 eller 249,50");
   v.price = cost ? Number(cost) : null;
-  return { ...v, drink_estimated: form.elements.drink_estimated.checked, photo };
+  return { ...v, drink_estimated: form.elements.drink_estimated.checked, photo, framed };
 }
 
 async function save(force = false) {
@@ -355,7 +527,7 @@ async function save(force = false) {
   $("save").disabled = true;
   try {
     const body = values();
-    const saved = editing ? await api(`wines/${editing.id}`, "PUT", body) : await api(`wines${force ? "?force=true" : ""}`, "POST", body);
+    const saved = editing ? await api(`wines/${editing.id}`, "PUT", body) : await api(`wines?force=${force}${fromQueue ? `&queue=${fromQueue.id}` : ""}`, "POST", body);
     $("edit").close();
     await refresh();
     if (editing) await openWine(saved.id);
@@ -372,7 +544,7 @@ function duplicate(w) {
     h("p", {}, `Du har redan ${full(w)} (${bottles(w.quantity)} hemma).${count && (cost !== null || store || store_ref) ? " Lägger du till flaskor här sparas köpuppgifterna från det nya köpet." : ""}`),
     h("div", { className: "row" },
       count ? h("button", { type: "button", className: "primary", onclick: async () => {
-        try { await more(w, count, purchase); $("edit").close(); } catch (e) { $("edit-error").textContent = e.message; }
+        try { await more(w, count, purchase, fromQueue ? `?queue=${fromQueue.id}` : ""); $("edit").close(); } catch (e) { $("edit-error").textContent = e.message; }
       } }, `Lägg till ${bottles(count)}`) : null,
       h("button", { type: "button", onclick: () => save(true) }, "Spara som nytt vin")));
   $("duplicate").hidden = false;
@@ -380,7 +552,15 @@ function duplicate(w) {
 }
 
 form.onsubmit = (e) => { e.preventDefault(); save(); };
-for (const input of form.querySelectorAll("input[type=file]"))
+$("many").querySelector("input").onchange = (e) => {
+  sending.push(...[...e.target.files].map((file) => ({ file, url: URL.createObjectURL(file), error: "" })));
+  e.target.value = "";
+  if (!sending.length) return;
+  $("edit").close();
+  sendPhotos();
+  view("queue").catch((err) => toast(err.message));
+};
+for (const input of form.querySelectorAll("input[type=file]:not([multiple])"))
   input.onchange = () => { const [file] = input.files; input.value = ""; if (file) usePhoto(file); };
 for (const k of ["drink_from", "drink_to"])
   form.elements[k].oninput = () => { form.elements.drink_estimated.checked = false; $("estimated").hidden = true; };
@@ -441,6 +621,7 @@ for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => b.c
 $("edit").addEventListener("close", () => { reading++; });
 $("add").onclick = () => openEdit();
 $("again").onclick = analyze;
+$("reframe").onclick = openFrame;
 $("q").oninput = showHome;
 for (const id of ["sort", "f-type", "f-country", "f-grape", "f-status"]) $(id).onchange = showHome;
 $("ready").onclick = () => { $("ready").setAttribute("aria-pressed", $("ready").getAttribute("aria-pressed") !== "true"); showHome(); };
@@ -470,5 +651,5 @@ document.addEventListener("visibilitychange", () => {
   refresh().catch(() => {});
 });
 
-api("config").then((c) => { ai = c.ai; }).catch(() => {});
+api("config").then((c) => { ai = c.ai; queueShown = ""; showQueue(); }).catch(() => {});
 view("home").catch((e) => { $("home-empty").textContent = e.message; }).finally(repaint);
