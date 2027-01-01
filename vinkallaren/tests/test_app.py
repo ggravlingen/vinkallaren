@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import time
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -224,6 +225,25 @@ def test_label(conf):
                                 "/model/eu.amazon.nova-2-lite-v1%3A0/converse")
     assert request.headers["authorization"] == "Bearer hemlig-nyckel"
     assert base64.b64decode(block["image"]["source"]["bytes"]) == JPEG
+    assert json.loads(request.content)["additionalModelRequestFields"] == {
+        "reasoningConfig": {"type": "enabled", "maxReasoningEffort": "medium"}}
+
+
+def test_reasoning_only_for_nova_2(conf):
+    """Andra modeller nekar anrop med fält som de inte känner till."""
+    transport, seen = fake()
+    label.read(JPEG, replace(conf, model="eu.mistral.pixtral-large-2502-v1:0"), transport)
+    assert "additionalModelRequestFields" not in json.loads(seen[0].content)
+
+
+@pytest.mark.parametrize("key", ["message", "Message"])
+def test_aws_reason_without_account(conf, key):
+    def handle(request):
+        return httpx.Response(403, json={
+            key: "User: arn:aws:iam::123456789012:user/vin is not authorized in account 123456789012"})
+    with pytest.raises(label.LabelError) as err:
+        label.read(JPEG, conf, httpx.MockTransport(handle))
+    assert str(err.value).endswith("AWS svarade: User: [arn] is not authorized in account [konto]")
 
 
 def test_label_sloppy_answer(conf):
@@ -245,8 +265,8 @@ def test_label_sloppy_answer(conf):
     ({"status": 400}, "kan läsa bilder"), ({"status": 404}, "finns i eu-north-1"),
     ({"status": 429}, "Vänta"), ({"status": 503}, "tillfälligt"),
     ({"raises": httpx.ConnectError("x")}, "ingen kontakt"),
-    ({"raises": httpx.ReadTimeout("x")}, "ingen kontakt"),
-    ({"answer": '{"is_wine": tr', "stop": "max_tokens"}, "tolka"), ({"answer": "Nej."}, "tolka"),
+    ({"raises": httpx.ReadTimeout("x")}, "i tid"),
+    ({"answer": '{"is_wine": tr', "stop": "max_tokens"}, "klipptes av"), ({"answer": "Nej."}, "tolka"),
     ({"body": {"output": {}}}, "tolka"), ({"answer": "", "stop": "content_filtered"}, "ville inte"),
     ({"answer": ANSWER | {"is_wine": False}}, "inget vin"),
     ({"answer": {"is_wine": True}}, "ny bild"),

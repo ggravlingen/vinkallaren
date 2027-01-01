@@ -1,5 +1,12 @@
 # Ändringar
 
+## 1.1.1
+- Sök på en maträtt för att hitta viner som passar till. Träfflistan visar vad vinet passar till
+- Artikelnumret länkar till Systembolagets sida för viner som är köpta där
+- Nova 2 Lite får tänka efter före svaret, och instruktionen om svenska, druvor och drickfönster är tydligare. En analys tar lite längre tid
+- När Bedrock säger nej visas AWS egen förklaring i appen
+- Modeller som svarar långsamt får upp till två minuter på sig
+
 ## 1.1.0
 - Pris per flaska, valuta, köpställe och butikens artikelnummer går att spara för varje vin
 - AI föreslår mat som passar till vinet och förklarar varför

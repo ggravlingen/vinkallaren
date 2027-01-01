@@ -23,14 +23,22 @@ utan förklaring, med exakt dessa fält:
 - producer, name, vintage: det som står på etiketten. Upprepa inte producenten eller årgången i name. \
 Har vinet inget eget namn, använd ursprungsbeteckningen eller druvan. vintage är null om årgång inte syns.
 - type: ett av {types}.
-- country, region, grapes: från etiketten, eller sådant som säkert följer av ursprungsbeteckningen. \
-Skriv land på svenska. Ange druvor med sina vanliga namn, den dominerande först.
+- country, region: från etiketten, eller sådant som följer av ursprungsbeteckningen. Skriv land på svenska.
+- grapes: druvorna på etiketten. Står de inte där, ange de druvor som vinets ursprungsbeteckning normalt \
+bygger på. Använd druvornas vanliga namn, den dominerande först.
 - drink_from, drink_to: din uppskattning av första och sista år då vinet är bra att dricka, utifrån vintyp, \
-ursprung, kvalitetsnivå och årgång. Saknas årgång, räkna från i år ({year}).
-- food: två till fyra konkreta maträtter på svenska som passar just det här vinet.
-- food_why: en eller två meningar på svenska om varför de passar, utifrån vinets syra, tanniner, sötma, \
-fyllighet eller smak.
+ursprung, kvalitetsnivå och årgång. De flesta viner är gjorda för att drickas inom några år och är \
+drickfärdiga redan när de säljs. Ange bara ett senare startår för viner som verkligen behöver lagras. \
+Saknas årgång, räkna från i år ({year}).
+- food: två till fyra konkreta maträtter som passar just det här vinet, med de namn de har i svenska kokböcker.
+- food_why: en eller två meningar om varför just de rätterna passar. Nämn vad i vinet (syra, tanniner, \
+sötma, fyllighet eller smak) som möter vad i maten.
+- Skriv food och food_why på korrekt och naturlig svenska, som en svensk sommelier. Använd bara ord som \
+finns i svenskan, översätt inte ordagrant och läs igenom texten innan du svarar.
 - Använd null i ett fält om du inte vet. Gissa inte. Siffrorna ovan är bara exempel."""
+
+
+TIMEOUT = 120  # sekunder. Modeller som resonerar kan behöva lång tid
 
 
 class LabelError(Exception):
@@ -41,8 +49,12 @@ def read(jpeg: bytes, settings, transport=None) -> dict:
     if not settings.api_key:
         raise LabelError("Ingen Bedrock-nyckel är inlagd i appens inställningar.")
     prompt = PROMPT.format(year=date.today().year, types=", ".join(TYPES))
+    extra = {}
+    if "amazon.nova-2-lite" in settings.model:  # resonerar bara om man ber om det
+        extra = {"additionalModelRequestFields": {
+            "reasoningConfig": {"type": "enabled", "maxReasoningEffort": "medium"}}}
     try:
-        with httpx.Client(transport=transport, timeout=60) as client:
+        with httpx.Client(transport=transport, timeout=TIMEOUT) as client:
             response = client.post(
                 f"https://bedrock-runtime.{settings.region}.amazonaws.com"
                 f"/model/{quote(settings.model, safe='')}/converse",
@@ -52,13 +64,16 @@ def read(jpeg: bytes, settings, transport=None) -> dict:
                         {"image": {"format": "jpeg",
                                    "source": {"bytes": base64.b64encode(jpeg).decode()}}},
                         {"text": prompt}]}],
-                    "inferenceConfig": {"maxTokens": 4000}})
+                    "inferenceConfig": {"maxTokens": 10000}, **extra})
+    except httpx.ReadTimeout as err:
+        print(f"Etikett: inget svar inom {TIMEOUT} s ({settings.model})", flush=True)
+        raise LabelError("Modellen svarade inte i tid. Försök igen eller välj en snabbare modell.") from err
     except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as err:
         print(f"Etikett: ingen kontakt med Bedrock ({type(err).__name__})", flush=True)
         raise LabelError("Fick ingen kontakt med Bedrock. Kontrollera nätverket och regionen.") from err
     if response.status_code != 200:
         print(f"Etikett: Bedrock svarade {response.status_code}: {response.text[:500]}", flush=True)
-        raise LabelError(explain(response.status_code, settings))
+        raise LabelError(explain(response.status_code, settings) + reason(response))
 
     try:
         body = response.json()
@@ -71,6 +86,8 @@ def read(jpeg: bytes, settings, transport=None) -> dict:
           f"({settings.model}, {stop})", flush=True)
     if stop in ("content_filtered", "guardrail_intervened"):
         raise LabelError("Modellen ville inte läsa bilden. Försök med en ny bild.")
+    if stop == "max_tokens":
+        raise LabelError("Svaret blev för långt och klipptes av. Försök igen eller välj en annan modell.")
     return clean(parse(text))
 
 
@@ -82,6 +99,19 @@ def parse(text: str) -> dict:
         print("Etikett: svaret innehöll ingen giltig JSON", flush=True)
         raise LabelError("Svaret gick inte att tolka. Försök igen.") from err
     return found
+
+
+def reason(response) -> str:
+    """AWS egen förklaring, utan kontonummer eftersom texten lätt hamnar på en skärmbild."""
+    try:
+        body = response.json()
+        text = body.get("message") or body.get("Message")
+    except (ValueError, AttributeError):
+        return ""
+    if not isinstance(text, str) or not text.strip():
+        return ""
+    text = re.sub(r"\barn:\S+", "[arn]", " ".join(text.split()))
+    return f" AWS svarade: {re.sub(r'[0-9]{12}', '[konto]', text)[:400]}"
 
 
 def explain(status: int, settings) -> str:
