@@ -1,5 +1,9 @@
 # Ändringar
 
+## 1.2.1
+- Fotomallen: det går att zooma ut längre, även när en del av flaskan saknas i fotot. Tomrummet fylls med bakgrundens färger
+- Antalet flaskor i listan är mindre
+
 ## 1.2.0
 - **Kö för foton:** fota med telefonens vanliga kamera när du saknar täckning och välj alla bilder på en gång senare. AI läser etiketterna medan du gör annat, och du granskar och sparar när det passar
 - **Fotomall:** passa in flaskan i en kontur så att alla bilder får samma storlek, läge och format. Går även på viner du redan har

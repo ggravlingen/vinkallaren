@@ -377,35 +377,52 @@ async function usePhoto(file) {
 
 // --- Fotomall: bilden beskärs alltid till samma format, med flaskan på samma plats ---
 
-const canvas = $("frame-canvas"), W = canvas.width, H = canvas.height, MAX_ZOOM = 6;
+const canvas = $("frame-canvas"), W = canvas.width, H = canvas.height, MIN_ZOOM = 0.35, MAX_ZOOM = 6;
 // x och y är bildens mittpunkt räknat från ramens, scale är ramens pixlar per bildpixel
 let fit = null;
+// Skalan där bilden precis täcker ramen vid en viss lutning
+function cover(image, angle) {
+  const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+  return Math.max((W * cos + H * sin) / image.width, (W * sin + H * cos) / image.height);
+}
+const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 function drawFrame() {
-  const { image, angle } = fit, cos = Math.cos(angle), sin = Math.sin(angle);
-  // Ramens halva bredd och höjd sedda längs bildens axlar. Bilden måste alltid täcka dem.
-  const halfW = (W * Math.abs(cos) + H * Math.abs(sin)) / 2, halfH = (W * Math.abs(sin) + H * Math.abs(cos)) / 2;
-  const min = Math.max((2 * halfW) / image.width, (2 * halfH) / image.height);
-  const scale = fit.scale = Math.min(Math.max(fit.scale, min), min * MAX_ZOOM);
-  const clamp = (v, limit) => Math.min(Math.max(v, -limit), limit);
-  const u = clamp(fit.x * cos + fit.y * sin, Math.max(0, (image.width * scale) / 2 - halfW));
-  const v = clamp(fit.y * cos - fit.x * sin, Math.max(0, (image.height * scale) / 2 - halfH));
+  const { image, angle, full } = fit, cos = Math.cos(angle), sin = Math.sin(angle);
+  const scale = fit.scale = clamp(fit.scale, full * MIN_ZOOM, full * MAX_ZOOM);
+  // Ramens mitt ska alltid ligga inne i bilden, annars går den att dra bort helt
+  const u = clamp(fit.x * cos + fit.y * sin, (-image.width * scale) / 2, (image.width * scale) / 2);
+  const v = clamp(fit.y * cos - fit.x * sin, (-image.height * scale) / 2, (image.height * scale) / 2);
   fit.x = u * cos - v * sin;
   fit.y = u * sin + v * cos;
-  $("zoom").value = Math.log(scale / min) / Math.log(MAX_ZOOM);
-  fit.min = min;
+  $("zoom").value = Math.log(scale / full / MIN_ZOOM) / Math.log(MAX_ZOOM / MIN_ZOOM);
   const ctx = canvas.getContext("2d");
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.translate(W / 2 + fit.x, H / 2 + fit.y);
   ctx.rotate(angle);
   ctx.scale(scale, scale);
-  ctx.imageSmoothingQuality = "high";
+  drawBackdrop(ctx, fit);
   ctx.drawImage(image, -image.width / 2, -image.height / 2);
+}
+// Fyller ut där bilden inte räcker till, med färgerna längs bildens vänstra och högra kant.
+// Där syns bara bakgrunden, så flaskan lämnar ingen skugga.
+function edges(image) {
+  const small = h("canvas", { width: 2, height: 16 }), ctx = small.getContext("2d"), strip = image.width * 0.06;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(image, 0, 0, strip, image.height, 0, 0, 1, small.height);
+  ctx.drawImage(image, image.width - strip, 0, strip, image.height, 1, 0, 1, small.height);
+  return small;
+}
+function drawBackdrop(ctx, { image, back }) {
+  const { width: w, height: t } = image, far = 4 * Math.max(w, t), n = back.height;
+  ctx.drawImage(back, 0, 0, 2, 1, -far, -far, 2 * far, far - t / 2 + 2);
+  ctx.drawImage(back, 0, n - 1, 2, 1, -far, t / 2 - 2, 2 * far, far);
+  ctx.drawImage(back, 0, 0, 2, n, -far, -t / 2, 2 * far, t);
 }
 // Zoomar kring en punkt i ramen, räknat från mitten
 function zoomTo(scale, px = 0, py = 0) {
-  const next = Math.min(Math.max(scale, fit.min), fit.min * MAX_ZOOM), ratio = next / fit.scale;
+  const next = clamp(scale, fit.full * MIN_ZOOM, fit.full * MAX_ZOOM), ratio = next / fit.scale;
   fit.x = px + (fit.x - px) * ratio;
   fit.y = py + (fit.y - py) * ratio;
   fit.scale = next;
@@ -415,7 +432,8 @@ async function openFrame() {
   image.src = `api/photo/${name}`;
   try { await image.decode(); } catch { return toast("Bilden gick inte att öppna."); }
   if (photo !== name || !$("edit").open) return;
-  fit = { name, image, x: 0, y: 0, scale: 0, angle: 0 };
+  const full = cover(image, 0);
+  fit = { name, image, x: 0, y: 0, full, scale: full, angle: 0, back: edges(image) };
   $("tilt").value = 0;
   $("frame-error").textContent = "";
   $("use-frame").disabled = false;
@@ -423,8 +441,13 @@ async function openFrame() {
   $("frame").scrollTop = 0;
   drawFrame();
 }
-$("zoom").oninput = () => { zoomTo(fit.min * MAX_ZOOM ** $("zoom").value); drawFrame(); };
-$("tilt").oninput = () => { fit.angle = ($("tilt").value * Math.PI) / 180; drawFrame(); };
+$("zoom").oninput = () => { zoomTo(fit.full * MIN_ZOOM * (MAX_ZOOM / MIN_ZOOM) ** $("zoom").value); drawFrame(); };
+$("tilt").oninput = () => {
+  const filled = fit.scale >= cover(fit.image, fit.angle) * 0.999;
+  fit.angle = ($("tilt").value * Math.PI) / 180;
+  if (filled) zoomTo(Math.max(fit.scale, cover(fit.image, fit.angle))); // inga tomma hörn när man rätar upp
+  drawFrame();
+};
 
 const fingers = new Map();
 const stage = $("stage");

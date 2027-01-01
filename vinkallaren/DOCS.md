@@ -45,7 +45,7 @@ Inget blir ett vin förrän du har sparat det. Bilden försvinner ur kön när v
 
 ## Fotomall
 Efter varje foto passar du in flaskan i en kontur. Dra för att flytta, nyp eller använd reglaget för att
-zooma och räta upp vid behov. Resultatet är alltid 600 × 1200 punkter.
+zooma och räta upp vid behov. Räcker fotot inte till fylls resten med bakgrundens färger. Resultatet är alltid 600 × 1200 punkter.
 
 För att bilderna ska bli lika: ta med hela flaskan, vrid etiketten rakt mot kameran, håll telefonen i höjd
 med flaskans mitt och fota på samma plats varje gång.
