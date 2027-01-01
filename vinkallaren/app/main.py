@@ -26,6 +26,8 @@ PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 COLUMNS = ("producer", "name", "vintage", "type", "country", "region", "grapes", "drink_from",
            "drink_to", "drink_estimated", "quantity", "note", "photo", "price", "currency", "store",
            "store_ref", "food", "food_why", "framed")
+# Det som provningsguiden bygger på. Ändras något av det gäller guiden inte längre.
+IDENTITY = ("producer", "name", "vintage", "type", "country", "region", "grapes")
 
 
 class Input(BaseModel):
@@ -105,7 +107,8 @@ def index_html() -> str:
     return page
 
 
-def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
+def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
+               write_guide=label.guide):
     photos = settings.data / "photos"
     photos.mkdir(parents=True, exist_ok=True)
     db_path = settings.data / "vin.db"
@@ -146,6 +149,7 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
     def public(row):
         return dict(row) | {
             "drink_estimated": bool(row["drink_estimated"]),
+            "guide": json.loads(row["guide"]) if row["guide"] else None,
             "status": wine.status(row["drink_from"], row["drink_to"], dt.date.today().year)}
 
     def remove_unused_photos():
@@ -254,6 +258,8 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
             values = body.model_dump()
             con.execute(f"UPDATE wines SET {','.join(c + '=?' for c in COLUMNS)} WHERE id=?",
                         [*(values[c] for c in COLUMNS), wid])
+            if any(old[c] != values[c] for c in IDENTITY):
+                con.execute("UPDATE wines SET guide=NULL WHERE id=?", (wid,))
             result = public(find(con, "wines", wid))
         unlink({old["photo"], old["framed"]} - {body.photo, body.framed})
         return result
@@ -280,6 +286,22 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
                             "store=? WHERE id=?", (body.store, body.store, wid))
             if body.store_ref:
                 con.execute("UPDATE wines SET store_ref=? WHERE id=?", (body.store_ref, wid))
+            return public(find(con, "wines", wid))
+
+    @app.post("/api/wines/{wid}/guide")
+    def guide(wid: int):
+        with transaction() as con:
+            row = find(con, "wines", wid)
+        about = {c: row[c] for c in IDENTITY}
+        try:
+            text = json.dumps(write_guide(about, settings), ensure_ascii=False)
+        except label.LabelError as err:
+            raise HTTPException(502, str(err)) from err
+        with transaction() as con:
+            row = find(con, "wines", wid)
+            if about != {c: row[c] for c in IDENTITY}:
+                raise HTTPException(409, "Vinet ändrades under tiden. Försök igen.")
+            con.execute("UPDATE wines SET guide=? WHERE id=?", (text, wid))
             return public(find(con, "wines", wid))
 
     @app.post("/api/wines/{wid}/drink", status_code=201)

@@ -32,6 +32,9 @@ MIGRATIONS = [
       photo TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('väntar','läser','klar','fel')),
       found TEXT, error TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     """,
+    """
+    ALTER TABLE wines ADD COLUMN guide TEXT;
+    """,
 ]
 
 

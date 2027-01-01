@@ -1,5 +1,9 @@
 # Ändringar
 
+## 1.3.0
+- **Lär dig mer om vinet:** en guide på vinets sida berättar om vintypen och vad du ska titta, dofta och smaka efter, hur du serverar vinet och ett litet experiment att prova
+- Säkerhetskopiera före uppdateringen om du vill kunna gå tillbaka. Databasen fungerar inte med äldre versioner efteråt
+
 ## 1.2.2
 - Namn som står i versaler på etiketten får vanlig stor och liten bokstav: Casteloro Prosecco i stället för CASTELORO PROSECCO
 - Den rosa ramen runt hela rutan är borta

@@ -345,6 +345,43 @@ def test_aws_reason_without_account(conf, key):
     assert str(err.value).endswith("AWS svarade: User: [arn] is not authorized in account [konto]")
 
 
+TEXTS = {"about": "Ett vin.", "look": "Tegelröd kant.", "smell": "Rosor och  tjära.", "taste": "Strävt.",
+         "serve": "18 grader.", "try": "Smaka med ost."}
+
+
+def test_guide_text(conf):
+    transport, seen = fake(answer=TEXTS | {"look": None, "betyg": "98"})
+    got = label.guide({"producer": "{Vajra}", "vintage": None}, conf, transport)
+    assert got == TEXTS | {"look": "", "smell": "Rosor och tjära."}
+    content = json.loads(seen[0].content)["messages"][0]["content"]
+    assert len(content) == 1 and '{"producer": "{Vajra}"}' in content[0]["text"]
+    for bad in ({"about": "x"}, {"smell": "x"}, {}):
+        with pytest.raises(label.LabelError, match="tolka"):
+            label.guide({}, conf, fake(answer=bad)[0])
+
+
+def test_guide(conf):
+    calls = []
+
+    def write(about, _):
+        calls.append(about)
+        if len(calls) == 2:
+            raise label.LabelError("nej")
+        return TEXTS
+
+    with TestClient(main.create_app(conf, allowed=(), write_guide=write)) as api:
+        w = add(api)
+        url = f"/api/wines/{w['id']}"
+        assert w["guide"] is None
+        assert api.post(url + "/guide").json()["guide"] == TEXTS
+        assert calls[0]["producer"] == "G.D. Vajra" and "note" not in calls[0]
+        assert api.post(url + "/guide").status_code == 502
+        assert api.get(url).json()["guide"] == TEXTS  # ett fel tar inte bort den gamla
+        assert api.put(url, json=BAROLO | {"note": "Gott"}).json()["guide"] == TEXTS
+        assert api.put(url, json=BAROLO | {"grapes": "Barbera"}).json()["guide"] is None
+        assert api.post("/api/wines/99/guide").status_code == 404
+
+
 def test_label_in_capitals(conf):
     loud = ANSWER | {"producer": "CASTELORO", "name": "PROSECCO", "country": "ITALIEN",
                      "region": "VENETO", "grapes": ["GLERA", "PINOT NERO"],
