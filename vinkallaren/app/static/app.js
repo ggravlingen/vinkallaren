@@ -66,10 +66,14 @@ function years(w) {
 }
 const price = (w) => (w.price === null ? "" : `${w.price.toLocaleString("sv-SE", { minimumFractionDigits: w.price % 1 ? 2 : 0 })} ${w.currency}`);
 // Systembolagets sida för vinet, om det är köpt där och numret är ifyllt
-const shopLink = (w) => {
+const shopUrl = (w) => {
   const number = w.store_ref.replace(/[\s-]/g, "");
-  return /systembolaget/i.test(w.store) && /^\d+$/.test(number)
-    ? h("a", { href: `https://www.systembolaget.se/produkt/vin/${number}/`, target: "_blank", rel: "noopener noreferrer", ariaLabel: `${w.store_ref}, öppna hos Systembolaget` }, w.store_ref) : w.store_ref;
+  return /systembolaget/i.test(w.store) && /^\d+$/.test(number) ? `https://www.systembolaget.se/produkt/vin/${number}/` : "";
+};
+const shopLink = (w) => {
+  const href = shopUrl(w);
+  return href
+    ? h("a", { href, target: "_blank", rel: "noopener noreferrer", ariaLabel: `${w.store_ref}, öppna hos Systembolaget` }, w.store_ref) : w.store_ref;
 };
 const picture = (w) => w.framed || w.photo
   ? h("img", { className: "pic", src: `api/photo/${w.framed || w.photo}`, alt: "", loading: "lazy" })
@@ -117,7 +121,8 @@ function showHome() {
   const soon = sum(home.filter((w) => w.status === "snart")), late = sum(home.filter((w) => w.status === "passerat"));
   $("summary").replaceChildren(h("b", {}, bottles(sum(home))),
     soon ? `, ${soon} bör drickas i år` : "", late ? `, ${late} har passerat sitt drickfönster` : "");
-  $("summary").hidden = $("tools").hidden = !home.length;
+  $("overview").hidden = !wines.length;
+  $("tools").hidden = !home.length;
   $("home-empty").textContent = !home.length ? "Inga flaskor hemma än. Tryck på Lägg till och fota din första etikett."
     : !shown.length ? "Inga viner passar sökningen." : "";
   const item = (w) => h("li", {}, h("button", { type: "button", className: "item", onclick: () => openWine(w.id) },
@@ -138,8 +143,39 @@ function showHome() {
 // --- Druckit ---
 
 const score = (r) => (r ? `${r} av 5` : "Inget betyg");
+const decimal = (n) => n.toLocaleString("sv-SE", { maximumFractionDigits: 1 });
+const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+// Viner med betyg och vinets snitt, så att sex flaskor av samma vin inte väger sex gånger
+function rated(tastings) {
+  const byWine = new Map();
+  for (const t of tastings) if (t.rating) byWine.set(t.wine_id, [...(byWine.get(t.wine_id) ?? []), t]);
+  return wines.filter((w) => byWine.has(w.id)).map((w) => ({ w, score: mean(byWine.get(w.id).map((t) => t.rating)), last: byWine.get(w.id)[0].date }));
+}
+
+let allAgain = false;
+function showAgain(tastings) {
+  const same = (w) => title(w).toLocaleLowerCase("sv");
+  const home = new Set(wines.filter((w) => w.quantity > 0).map(same)); // en annan årgång hemma räknas som köpt
+  const list = rated(tastings).filter((r) => r.score >= 4 && !r.w.quantity && !home.has(same(r.w)))
+    .sort((a, b) => b.score - a.score || b.last.localeCompare(a.last));
+  const shown = allAgain ? list : list.slice(0, 5);
+  $("again-list").hidden = !list.length;
+  $("again-list").replaceChildren(h("h2", { className: "group" }, "Köp igen", h("span", {}, "Högt betyg, slut hemma")),
+    h("ul", { className: "list" }, shown.map(({ w, score: s }) => {
+      const url = shopUrl(w);
+      return h("li", {}, h("button", { type: "button", className: "item", onclick: () => openWine(w.id) }, picture(w),
+        h("span", { className: "txt" }, h("span", { className: "title" }, full(w)),
+          h("span", { className: "sub" }, `${decimal(s)} av 5`),
+          price(w) || w.store ? h("span", { className: "sub" }, [price(w), w.store].filter(Boolean).join(", ")) : null)),
+        url ? h("a", { className: "buy", href: url, target: "_blank", rel: "noopener noreferrer", ariaLabel: `Köp ${full(w)} hos Systembolaget` }, "Köp") : null);
+    })),
+    shown.length < list.length ? h("button", { type: "button", className: "quiet", onclick: () => { allAgain = true; showAgain(tastings); } }, `Visa alla ${list.length}`) : "",
+    h("h2", { className: "group" }, "Druckit"));
+}
+
 async function showLog() {
   const list = await api("tastings");
+  showAgain(list);
   $("log-empty").textContent = list.length ? "" : "Inget druckit än. Tryck på Drack en på ett vins sida så hamnar det här.";
   $("tastings").replaceChildren(...list.map((t) => h("li", {}, h("button", { type: "button", className: "item", onclick: () => openWine(t.wine_id) },
     picture(t),
@@ -147,6 +183,53 @@ async function showLog() {
       h("span", { className: "title" }, full(t)),
       h("span", { className: "sub" }, `${t.date}, ${score(t.rating).toLowerCase()}`),
       t.note ? h("span", { className: "quote" }, t.note) : null)))));
+}
+
+// --- Statistik ---
+
+async function openStats() {
+  let tastings;
+  try { tastings = await api("tastings"); } catch (e) { return toast(e.message); }
+  const home = wines.filter((w) => w.quantity > 0);
+  const count = (list) => list.reduce((n, w) => n + w.quantity, 0);
+  const section = (heading, rows, note) => h("section", {}, h("h3", {}, heading),
+    rows.length ? h("dl", { className: "numbers" }, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null,
+    note ? h("p", { className: "sub" }, note) : null);
+
+  // Olika valutor räknas aldrig ihop
+  const priced = home.filter((w) => w.price !== null), missing = count(home) - count(priced);
+  const money = unique(priced.map((w) => w.currency)).flatMap((c) => {
+    const list = priced.filter((w) => w.currency === c), sum = list.reduce((n, w) => n + w.price * w.quantity, 0);
+    const show = (n) => `${Math.round(n).toLocaleString("sv-SE")} ${c}`;
+    return [["Totalt", show(sum)], ["Snitt per flaska", show(sum / count(list))]];
+  });
+  const part = (names, key) => Object.entries(names).map(([k, label]) => [label, count(home.filter((w) => w[key] === k))])
+    .filter(([, n]) => n).map(([label, n]) => [label, bottles(n)]);
+
+  const scores = rated(tastings), year = today().slice(0, 4);
+  const likes = (values) => {
+    const found = new Map();
+    for (const { w, score: s } of scores) for (const v of new Set(values(w).filter(Boolean).map(capital))) found.set(v, [...(found.get(v) ?? []), s]);
+    return [...found].filter(([, list]) => list.length > 1).sort((a, b) => mean(b[1]) - mean(a[1]) || b[1].length - a[1].length)
+      .slice(0, 5).map(([k, list]) => [k, `${decimal(mean(list))} (${list.length} viner)`]);
+  };
+  const taste = [["Typ", likes((w) => [w.type])], ["Land", likes((w) => [w.country])], ["Druva", likes(grapes)]].filter(([, rows]) => rows.length);
+
+  const dialog = $("stats");
+  dialog.replaceChildren(
+    h("div", { className: "bar" }, h("h2", { id: "stats-title" }, "Statistik"), h("button", { type: "button", onclick: () => dialog.close() }, "Stäng")),
+    h("div", { className: "body" },
+      home.length ? section("Inköpsvärde hemma", money, !money.length ? "Fyll i pris på dina viner så räknas värdet ut här."
+        : `Räknat på vad du har betalat.${missing ? ` ${bottles(missing)} saknar pris och är inte med.` : ""}`) : null,
+      home.length ? section("Hemma", part(GROUP, "type")) : null,
+      home.length ? section("När de ska drickas", part(STATUS, "status")) : null,
+      section("Druckit", tastings.length ? [["I år", bottles(tastings.filter((t) => t.date.startsWith(year)).length)], ["Totalt", bottles(tastings.length)],
+        ...(scores.length ? [["Snittbetyg", `${decimal(mean(scores.map((r) => r.score)))} av 5`]] : [])] : [], tastings.length ? "" : "Inget druckit än."),
+      h("section", {}, h("h3", {}, "Det här brukar du tycka om"),
+        taste.map(([label, rows]) => [h("p", { className: "sub" }, label), h("dl", { className: "numbers" }, rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]))]).flat(),
+        h("p", { className: "sub" }, taste.length ? "Snittbetyg av 5. Bara det du har satt betyg på i minst två viner är med." : "Sätt betyg på fler viner, så syns det här vilka typer, länder och druvor du gillar bäst."))));
+  dialog.showModal();
+  dialog.scrollTop = 0;
 }
 
 async function refresh() {
@@ -672,6 +755,7 @@ for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => b.c
 $("edit").addEventListener("close", () => { reading++; });
 $("add").onclick = () => openEdit();
 $("again").onclick = analyze;
+$("stats-open").onclick = openStats;
 $("reframe").onclick = openFrame;
 $("q").oninput = showHome;
 for (const id of ["sort", "f-type", "f-country", "f-grape", "f-status"]) $(id).onchange = showHome;

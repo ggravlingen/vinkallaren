@@ -1,5 +1,9 @@
 # Ändringar
 
+## 1.4.0
+- **Köp igen:** överst i **Druckit** visas viner som du har gett minst 4 i snitt men inte har hemma, med länk till Systembolaget när artikelnumret finns
+- **Statistik:** vad vinerna hemma har kostat, hur de fördelar sig, vad du har druckit och vilka typer, länder och druvor du brukar tycka om
+
 ## 1.3.1
 - AI-funktionerna tar mindre plats. Guiden är en hopfälld rad, **Om vinet**, på vinets sida
 - **Ny AI-analys** är nu en liten stjärnikon bredvid **Passa in bilden** när du ändrar ett vin
