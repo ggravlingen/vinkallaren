@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .wine import TYPES
+from .wine import TYPES, casing
 
 PROMPT = """Bilden ska föreställa en vinflaska. Läs etiketten. Svara med enbart ett JSON-objekt, \
 utan förklaring, med exakt dessa fält:
@@ -21,7 +21,8 @@ utan förklaring, med exakt dessa fält:
 
 - is_wine: false om bilden inte visar ett vin.
 - producer, name, vintage: det som står på etiketten. Upprepa inte producenten eller årgången i name. \
-Har vinet inget eget namn, använd ursprungsbeteckningen eller druvan. vintage är null om årgång inte syns.
+Har vinet inget eget namn, använd ursprungsbeteckningen eller druvan. Skriv namn med vanlig stor och liten \
+bokstav, även när etiketten är i versaler. vintage är null om årgång inte syns.
 - type: ett av {types}.
 - country, region: från etiketten, eller sådant som följer av ursprungsbeteckningen. Skriv land på svenska.
 - grapes: druvorna på etiketten. Står de inte där, ange de druvor som vinets ursprungsbeteckning normalt \
@@ -148,16 +149,20 @@ def clean(found: dict) -> dict:
                 out = longer
         return out
 
+    grapes = found.get("grapes")
+    grapes = [casing(text(g, 60)) for g in (grapes if isinstance(grapes, list) else [grapes])]
+    food = listed(found.get("food"), 300, 500)
     kind = text(found.get("type"), 20).casefold()
     first, last = year(found.get("drink_from")), year(found.get("drink_to"))
     if first and last and first > last:
         first = last = None
     out = {
-        "producer": text(found.get("producer"), 200), "name": text(found.get("name"), 200),
+        "producer": casing(text(found.get("producer"), 200)), "name": casing(text(found.get("name"), 200)),
         "vintage": year(found.get("vintage")), "type": kind if kind in TYPES else "",
-        "country": text(found.get("country"), 100), "region": text(found.get("region"), 200),
-        "grapes": listed(found.get("grapes"), 60, 300),
-        "food": listed(found.get("food"), 300, 500), "food_why": text(found.get("food_why"), 2000),
+        "country": casing(text(found.get("country"), 100)),
+        "region": casing(text(found.get("region"), 200)),
+        "grapes": listed(grapes, 60, 300),
+        "food": food[:1].upper() + food[1:], "food_why": text(found.get("food_why"), 2000),
         "drink_from": first, "drink_to": last, "drink_estimated": bool(first or last)}
     if not out["producer"] and not out["name"]:
         raise LabelError("Etiketten gick inte att läsa. Försök med en ny bild.")

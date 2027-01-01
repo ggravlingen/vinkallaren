@@ -35,6 +35,22 @@ def add(api, **extra):
 
 # --- regler ---
 
+@pytest.mark.parametrize("text,expected", [
+    ("CASTELORO PROSECCO", "Casteloro Prosecco"), ("BRUNELLO DI MONTALCINO", "Brunello di Montalcino"),
+    ("CHÂTEAU D'YQUEM", "Château d'Yquem"), ("CHÂTEAU D’YQUEM", "Château d’Yquem"),
+    ("SAINT-ÉMILION", "Saint-Émilion"), ("CHÂTEAUNEUF-DU-PAPE", "Châteauneuf-du-Pape"),
+    ("SAINT-E\u0301MILION", "Saint-Émilion"), ("JACOB'S CREEK", "Jacob's Creek"),
+    ("G.D. VAJRA", "G.D. Vajra"), ("DR. LOOSEN", "Dr. Loosen"), ("LBV", "LBV"), ("DRC", "DRC"),
+    ("CHIANTI DOCG", "Chianti DOCG"), ("LOUIS XVIII", "Louis XVIII"), ("DI MAJO", "Di Majo"),
+    ("VAL DI SUGA", "Val di Suga"), ("BIN 389", "Bin 389"), ("ÉTÉ", "Été"), ("GRÜNER", "Grüner"),
+    ("CASTELORO Prosecco DOC", "Casteloro Prosecco DOC"), ("Cuvée ABC", "Cuvée ABC"),
+    ("Domaine des Pasquiers", "Domaine des Pasquiers"), ("McLaren Vale", "McLaren Vale"),
+    ("dom pérignon", "dom pérignon"), ("", ""), ("1865", "1865"),
+])
+def test_casing(text, expected):
+    assert wine.casing(text) == expected
+
+
 @pytest.mark.parametrize("first,last,year,expected", [
     (2025, 2030, 2024, "vänta"), (2025, 2030, 2025, "nu"), (2025, 2030, 2029, "nu"),
     (2025, 2030, 2030, "snart"), (2025, 2030, 2031, "passerat"), (2030, 2030, 2030, "snart"),
@@ -329,6 +345,16 @@ def test_aws_reason_without_account(conf, key):
     assert str(err.value).endswith("AWS svarade: User: [arn] is not authorized in account [konto]")
 
 
+def test_label_in_capitals(conf):
+    loud = ANSWER | {"producer": "CASTELORO", "name": "PROSECCO", "country": "ITALIEN",
+                     "region": "VENETO", "grapes": ["GLERA", "PINOT NERO"],
+                     "food": ["räksallad", "grillade grönsaker"]}
+    got = label.read(JPEG, conf, fake(answer=loud)[0])
+    assert [got[k] for k in ("producer", "name", "country", "region", "grapes", "food")] == [
+        "Casteloro", "Prosecco", "Italien", "Veneto", "Glera, Pinot Nero",
+        "Räksallad, grillade grönsaker"]
+
+
 def test_label_sloppy_answer(conf):
     """Mindre modeller följer inte alltid formatet. Användbara fält ska ändå komma med."""
     sloppy = ANSWER | {"vintage": "2019", "type": "Rött", "grapes": "Nebbiolo", "region": None,
@@ -338,7 +364,7 @@ def test_label_sloppy_answer(conf):
     got = label.read(JPEG, conf, transport)
     assert got == {"producer": "", "name": "Barolo Albe", "vintage": 2019, "type": "rött",
                    "country": "", "region": "", "grapes": "Nebbiolo",
-                   "food": "x" * 290 + ", Ost", "food_why": "",
+                   "food": "X" + "x" * 289 + ", Ost", "food_why": "",
                    "drink_from": None, "drink_to": None, "drink_estimated": False}
     main.Wine(**got)
 

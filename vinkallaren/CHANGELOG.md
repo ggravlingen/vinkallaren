@@ -1,5 +1,9 @@
 # Ändringar
 
+## 1.2.2
+- Namn som står i versaler på etiketten får vanlig stor och liten bokstav: Casteloro Prosecco i stället för CASTELORO PROSECCO
+- Den rosa ramen runt hela rutan är borta
+
 ## 1.2.1
 - Fotomallen: det går att zooma ut längre, även när en del av flaskan saknas i fotot. Tomrummet fylls med bakgrundens färger
 - Antalet flaskor i listan är mindre och står på samma rad som vinets namn
