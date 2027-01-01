@@ -1,5 +1,10 @@
 # Ändringar
 
+## 1.1.1
+- Nova 2 Lite får tänka efter före svaret, och instruktionen om svenska, druvor och drickfönster är tydligare. En analys tar lite längre tid
+- När Bedrock säger nej visas AWS egen förklaring i appen
+- Modeller som svarar långsamt får upp till två minuter på sig
+
 ## 1.1.0
 - Pris per flaska, valuta, köpställe och butikens artikelnummer går att spara för varje vin
 - AI föreslår mat som passar till vinet och förklarar varför

@@ -58,4 +58,4 @@ Under **Druckit** kan du spara listorna som CSV. Händer inget när du trycker i
 ## Felsökning
 - **Bedrock nekade åtkomst:** nyckeln är fel eller har gått ut, eller så saknar kontot tillgång till modellen.
 - **Bedrock godtog inte anropet:** modellen finns troligen inte i den valda regionen.
-- Loggen visar Bedrocks exakta svar.
+- Efter **AWS svarade** står Bedrocks egen förklaring. Hela svaret finns i loggen.
