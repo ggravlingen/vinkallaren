@@ -34,6 +34,19 @@ Läser modellen fel ofta, prova en annan. Kontrollera alltid årgång och drickf
 
 Åren från AI är en uppskattning och märks så tills du ändrar dem eller bockar ur rutan.
 
+## Mat
+AI:n föreslår maträtter och förklarar varför de passar när den läser etiketten. Det är förslag som
+du kan ändra. Viner som lades in före version 1.1.0 får förslag med **Ny AI-analys**.
+
+## Ny AI-analys
+Öppna ett vin som har en bild och tryck på **Ny AI-analys**. Formuläret fylls i på nytt från bilden,
+och fält som skiljer sig från dina listas så att du kan behålla det du hade. Inget sparas förrän du
+trycker på **Spara**. Saknar vinet bild lägger du till en under **Ändra** först.
+
+## Pris och köpställe
+Uppgifterna gäller det senaste köpet av vinet. Köper du samma vin igen till ett annat pris ersätts
+det gamla. Butikens artikelnummer, till exempel Systembolagets, går att söka på.
+
 ## Din data
 Allt ligger i appens egen mapp och följer med i Home Assistants säkerhetskopior. Appen stoppas
 en kort stund medan kopian tas. Avinstallerar du appen försvinner vinlistan, så ta en kopia först.

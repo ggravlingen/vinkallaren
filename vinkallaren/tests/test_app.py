@@ -98,6 +98,29 @@ def test_rating_range(api):
     assert api.get(f"/api/wines/{w['id']}").json()["quantity"] == 2
 
 
+def test_purchase(api):
+    w = add(api, price=249.5, currency="SEK", store="Systembolaget",
+            store_ref="7428001", food="Oxbringa", food_why="Tanniner")
+    assert (w["price"], w["currency"], w["store"], w["food"]) == (249.5, "SEK", "Systembolaget", "Oxbringa")
+    url = f"/api/wines/{w['id']}/add"
+    w = api.post(url, json={"count": 1}).json()  # utan köpuppgifter rörs de inte
+    assert (w["price"], w["currency"], w["store"], w["quantity"]) == (249.5, "SEK", "Systembolaget", 3)
+    w = api.post(url, json={"price": 21, "currency": "EUR"}).json()
+    assert (w["price"], w["currency"], w["store"]) == (21, "EUR", "Systembolaget")
+    assert w["store_ref"] == "7428001"
+    assert "4;21,0;EUR;Systembolaget;7428001;Oxbringa;Tanniner;" in api.get("/api/export/viner.csv").text
+    assert api.post(url, json={"store": "Systembolaget"}).json()["store_ref"] == "7428001"
+    assert api.post(url, json={"store": "Vinbutik"}).json()["store_ref"] == ""
+    assert api.post(url, json={"store": "Enoteca", "store_ref": "B7"}).json()["store_ref"] == "B7"
+    assert add(api, name="Annat", price=None, currency="SEK")["currency"] == ""
+
+
+@pytest.mark.parametrize("bad", [{"price": 10}, {"price": -1, "currency": "SEK"},
+                                 {"price": 10, "currency": "kr"}])
+def test_invalid_price(api, bad):
+    assert api.post("/api/wines", json=BAROLO | bad).status_code == 422
+
+
 def test_export(api):
     w = add(api, note="a;b")
     api.post(f"/api/wines/{w['id']}/drink", json={"date": "2026-12-24", "rating": 5})
@@ -110,18 +133,18 @@ def test_export(api):
 
 def test_migration_keeps_data(tmp_path):
     path = tmp_path / "vin.db"
-    db.init(path)
+    db.init(path, db.MIGRATIONS[:1])  # som den såg ut i 1.0
     con = sqlite3.connect(path)
     con.execute("INSERT INTO wines(producer,name,type,country,region,grapes,quantity,note) "
                 "VALUES('A','B','','','','',1,'')")
     con.commit()
     db.init(path)
-    db.init(path, [*db.MIGRATIONS, "ALTER TABLE wines ADD COLUMN place TEXT"])
-    assert con.execute("SELECT producer,place FROM wines").fetchall() == [("A", None)]
+    db.init(path)
+    assert con.execute("SELECT producer,price,currency,food FROM wines").fetchall() == [("A", None, "", "")]
     broken = [*db.MIGRATIONS, "SELECT 1", "CREATE TABLE x(a); SELECT * FROM saknas"]
     with pytest.raises(sqlite3.OperationalError):
         db.init(path, broken)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert con.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) + 1
     assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='x'").fetchall()
     with pytest.raises(RuntimeError):
         db.init(path)  # äldre app, nyare databas
@@ -167,7 +190,8 @@ def test_unused_photos_removed(api, conf):
 
 ANSWER = {"is_wine": True, "producer": "G.D. Vajra", "name": "Barolo Albe", "vintage": 2019,
           "type": "rött", "country": "Italien", "region": "Piemonte", "grapes": ["Nebbiolo"],
-          "drink_from": 2024, "drink_to": 2034}
+          "drink_from": 2024, "drink_to": 2034, "food": ["Oxbringa", "Tryffelrisotto"],
+          "food_why": "Tanninerna möter fettet."}
 
 
 def fake(status=200, answer=ANSWER, stop="end_turn", raises=None, body=None):
@@ -192,6 +216,7 @@ def test_label(conf):
     got = label.read(JPEG, conf, transport)
     assert got == {"producer": "G.D. Vajra", "name": "Barolo Albe", "vintage": 2019, "type": "rött",
                    "country": "Italien", "region": "Piemonte", "grapes": "Nebbiolo",
+                   "food": "Oxbringa, Tryffelrisotto", "food_why": "Tanninerna möter fettet.",
                    "drink_from": 2024, "drink_to": 2034, "drink_estimated": True}
     main.Wine(**got)
     request, block = seen[0], json.loads(seen[0].content)["messages"][0]["content"][0]
@@ -204,11 +229,13 @@ def test_label(conf):
 def test_label_sloppy_answer(conf):
     """Mindre modeller följer inte alltid formatet. Användbara fält ska ändå komma med."""
     sloppy = ANSWER | {"vintage": "2019", "type": "Rött", "grapes": "Nebbiolo", "region": None,
-                       "country": "null", "drink_from": 2040, "producer": ["x"]}
+                       "country": "null", "drink_from": 2040, "producer": ["x"],
+                       "food": ["x" * 290, "y" * 290, "Ost"], "food_why": None}
     transport, _ = fake(answer=f"Här är svaret:\n```json\n{json.dumps(sloppy)}\n```\nSkål!")
     got = label.read(JPEG, conf, transport)
     assert got == {"producer": "", "name": "Barolo Albe", "vintage": 2019, "type": "rött",
                    "country": "", "region": "", "grapes": "Nebbiolo",
+                   "food": "x" * 290 + ", Ost", "food_why": "",
                    "drink_from": None, "drink_to": None, "drink_estimated": False}
     main.Wine(**got)
 

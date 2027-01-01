@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const TYPES = ["rött", "vitt", "rosé", "mousserande", "sött", "starkvin"];
 const STATUS = { nu: "Drick nu", snart: "Drick snart", vänta: "Vänta", passerat: "Passerat", okänt: "Inget drickfönster" };
+const CURRENCIES = ["SEK", "EUR", "DKK", "NOK", "USD", "GBP", "CHF", "CZK", "HUF", "PLN", "AUD", "NZD", "ZAR", "CAD", "JPY"];
 const collator = new Intl.Collator("sv");
 let wines = [], ai = false, editing = null, photo = null, drinking = null, rating = null, reading = 0;
 
@@ -28,7 +29,7 @@ async function api(path, method = "GET", body) {
     : detail ?? `Något gick fel (${res.status})`;
   throw Object.assign(new Error(text), { match: data?.match });
 }
-const FIELDS = { vintage: "Årgång", quantity: "Antal flaskor", drink_from: "Drick från år", drink_to: "Drick till år", date: "Datum" };
+const FIELDS = { vintage: "Årgång", quantity: "Antal flaskor", drink_from: "Drick från år", drink_to: "Drick till år", date: "Datum", price: "Pris per flaska", currency: "Valuta" };
 
 const box = $("toast");
 let toastTimer, toastOn = false;
@@ -61,6 +62,7 @@ function years(w) {
   if (w.drink_from && w.drink_to) return w.drink_from === w.drink_to ? `${w.drink_to}` : `${w.drink_from}–${w.drink_to}`;
   return w.drink_from ? `från ${w.drink_from}` : w.drink_to ? `till ${w.drink_to}` : "";
 }
+const price = (w) => (w.price === null ? "" : `${w.price.toLocaleString("sv-SE", { minimumFractionDigits: w.price % 1 ? 2 : 0 })} ${w.currency}`);
 const picture = (w) => w.photo
   ? h("img", { className: "pic", src: `api/photo/${w.photo}`, alt: "", loading: "lazy" })
   : h("span", { className: "pic", ariaHidden: "true" }, (title(w)[0] || "").toUpperCase());
@@ -93,7 +95,7 @@ function showHome() {
   const ready = $("ready").getAttribute("aria-pressed") === "true";
   const words = $("q").value.toLocaleLowerCase("sv").split(/\s+/).filter(Boolean);
   const shown = home.filter((w) => {
-    const text = [w.producer, w.name, w.vintage, w.type, w.country, w.region, w.grapes, w.note].join(" ").toLocaleLowerCase("sv");
+    const text = [w.producer, w.name, w.vintage, w.type, w.country, w.region, w.grapes, w.note, w.food, w.store, w.store_ref].join(" ").toLocaleLowerCase("sv");
     return words.every((x) => text.includes(x))
       && (!ready || ["nu", "snart", "passerat"].includes(w.status))
       && (!$("f-type").value || w.type === $("f-type").value)
@@ -162,7 +164,7 @@ function windowBar(w) {
 async function openWine(id) {
   let w;
   try { w = await api(`wines/${id}`); } catch (e) { return toast(e.message); }
-  const facts = [["Typ", capital(w.type)], ["Land", w.country], ["Region", w.region], ["Druvor", w.grapes]].filter(([, v]) => v);
+  const facts = [["Typ", capital(w.type)], ["Land", w.country], ["Region", w.region], ["Druvor", w.grapes], ["Pris", price(w)], ["Köpt hos", w.store], ["Artikelnummer", w.store_ref]].filter(([, v]) => v);
   const dialog = $("wine");
   dialog.replaceChildren(
     h("div", { className: "bar" }, h("h2", { id: "wine-title" }, full(w)), h("button", { type: "button", onclick: () => dialog.close() }, "Stäng")),
@@ -172,12 +174,15 @@ async function openWine(id) {
       w.status === "okänt" ? null : h("div", {}, h("span", { className: `tag ${w.status}` }, STATUS[w.status]), ` ${years(w)}`,
         w.drink_estimated ? h("span", { className: "dim" }, " (uppskattat av AI)") : null, windowBar(w)),
       facts.length ? h("dl", {}, facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null,
+      w.food || w.food_why ? h("div", {}, h("h3", {}, "Passar till"), w.food ? h("p", { className: "note" }, w.food) : null,
+        w.food_why ? h("p", { className: "note dim" }, w.food_why) : null) : null,
       w.note ? h("p", { className: "note" }, w.note) : null,
       w.tastings.length ? h("div", {}, h("h3", {}, "Druckit"), h("ul", { className: "past" }, w.tastings.map((t) =>
         h("li", {}, h("button", { type: "button", className: "item", onclick: () => openDrink(w, t) }, h("span", { className: "txt" },
           h("span", {}, `${t.date}, ${score(t.rating).toLowerCase()}`), t.note ? h("span", { className: "quote" }, t.note) : null)))))) : null,
       h("div", { className: "row" },
         h("button", { type: "button", onclick: () => openEdit(w) }, "Ändra"),
+        ai && w.photo ? h("button", { type: "button", onclick: () => { openEdit(w); analyze(); } }, "Ny AI-analys") : null,
         h("button", { type: "button", className: "danger", onclick: () => removeWine(w) }, "Ta bort vinet"))),
     h("div", { className: "foot" },
       h("button", { type: "button", onclick: () => more(w, 1).catch((e) => toast(e.message)) }, "En till flaska"),
@@ -186,8 +191,8 @@ async function openWine(id) {
   dialog.scrollTop = 0;
 }
 
-async function more(w, count) {
-  const now = await api(`wines/${w.id}/add`, "POST", { count });
+async function more(w, count, purchase = {}) {
+  const now = await api(`wines/${w.id}/add`, "POST", { count, ...purchase });
   await refresh();
   if ($("wine").open) await openWine(w.id);
   toast(`Nu har du ${bottles(now.quantity)}`);
@@ -216,6 +221,7 @@ function fill(values) {
 function showPhoto(name) {
   photo = name;
   $("photo").hidden = !name;
+  $("again").hidden = !(name && ai);
   if (name) $("photo").src = `api/photo/${name}`; else $("photo").removeAttribute("src");
 }
 function readingText(text = "", kind = "") { $("reading").textContent = text; $("reading").className = kind; }
@@ -225,15 +231,19 @@ function openEdit(w) {
   reading++; // ett svar som är på väg hör till ett annat formulär
   form.reset();
   options(form.elements.type, "Välj", TYPES.map((t) => [t, capital(t)]));
-  fill(w ?? { quantity: 1, drink_estimated: false });
+  const used = wines.filter((x) => x.currency).map((x) => x.currency); // senast tillagda vinet först
+  options(form.elements.currency, "Välj", [...new Set([...CURRENCIES, ...used])].map((c) => [c, c]));
+  fill({ quantity: 1, drink_estimated: false, ...w, currency: w?.currency || used[0] || "SEK" });
+  if (w?.price) form.elements.price.value = `${w.price}`.replace(".", ",");
+  $("changes").hidden = true;
   showPhoto(w?.photo ?? null);
   readingText(w || ai ? "" : "Lägg in en Bedrock-nyckel i appens inställningar så fyller AI i uppgifterna från bilden.");
-  for (const [id, key] of [["producers", "producer"], ["countries", "country"], ["regions", "region"]])
+  for (const [id, key] of [["producers", "producer"], ["countries", "country"], ["regions", "region"], ["stores", "store"]])
     $(id).replaceChildren(...unique(wines.map((x) => x[key])).map((v) => new Option("", v)));
   $("edit-title").textContent = w ? "Ändra vin" : "Lägg till vin";
   $("edit-error").textContent = "";
   $("duplicate").hidden = true;
-  $("save").disabled = false;
+  $("save").disabled = $("again").disabled = false;
   $("edit").showModal();
   $("edit").scrollTop = 0;
 }
@@ -261,15 +271,59 @@ async function usePhoto(file) {
     if (run !== reading) return;
     showPhoto(name);
     if (!wanted) return readingText();
-    const found = await api("label", "POST", { photo: name });
-    if (run !== reading) return;
-    fill(found);
-    readingText("Klart. Kontrollera uppgifterna innan du sparar.");
   } catch (e) {
     if (run === reading) readingText(`${e.message} Du kan också fylla i uppgifterna själv.`, "bad");
+    return;
   } finally {
     if (run === reading) $("save").disabled = false;
   }
+  if (run === reading) await analyze();
+}
+
+// Fyller i formuläret från etiketten. Inget sparas förrän du trycker på Spara.
+const LABELS = { producer: "Producent", name: "Namn", vintage: "Årgång", type: "Typ", country: "Land", region: "Region", grapes: "Druvor", window: "Drickfönster", food: "Passar till", food_why: "Varför det passar" };
+async function analyze() {
+  const run = ++reading;
+  readingText("Läser etiketten …", "busy");
+  $("changes").hidden = true;
+  $("save").disabled = $("again").disabled = true;
+  try {
+    const found = await api("label", "POST", { photo });
+    if (run !== reading) return;
+    const changed = apply(found);
+    readingText(changed ? "Klart. Kontrollera ändringarna innan du sparar." : "Klart. Kontrollera uppgifterna innan du sparar.");
+  } catch (e) {
+    if (run === reading) readingText(`${e.message} Du kan också fylla i uppgifterna själv.`, "bad");
+  } finally {
+    if (run === reading) $("save").disabled = $("again").disabled = false;
+  }
+}
+
+// Tomma svar rör inte det du har. Ersätts något visas det, och kan ångras fält för fält.
+function apply(found) {
+  const rows = [];
+  for (const [key, label] of Object.entries(LABELS)) {
+    const keys = key === "window" ? ["drink_from", "drink_to"] : [key];
+    if (keys.every((k) => !found[k])) continue;
+    const read = () => Object.fromEntries(keys.map((k) => [k, form.elements[k].value.trim()]));
+    const show = (v) => (key === "window" ? years(v) : key === "type" ? capital(v[key]) : v[key]);
+    const old = read(), estimated = form.elements.drink_estimated.checked;
+    const next = Object.fromEntries(keys.map((k) => [k, `${found[k] ?? ""}`]));
+    if (keys.every((k) => old[k] === next[k])) continue;
+    fill(key === "window" ? { ...next, drink_estimated: true } : next);
+    if (keys.every((k) => !old[k])) continue;
+    const row = h("li", {}, h("span", {}, `${label}: var ${show(old)}`),
+      h("button", { type: "button", ariaLabel: `Behåll tidigare ${label.toLowerCase()}`, onclick: () => {
+        fill(key === "window" ? { ...old, drink_estimated: estimated } : old);
+        row.remove();
+        $("changes").hidden = !$("changes").querySelector("li");
+      } }, "Behåll"));
+    rows.push(row);
+  }
+  $("changes").replaceChildren(h("p", {}, "Analysen ändrade det här. Tryck på Behåll för att ta tillbaka det du hade."), h("ul", {}, rows));
+  $("changes").hidden = !rows.length;
+  if (rows.length) $("changes").scrollIntoView({ block: "center" });
+  return rows.length;
 }
 
 const YEARS = ["vintage", "drink_from", "drink_to"];
@@ -281,6 +335,9 @@ function values() {
     if (!text && k === "quantity") throw new Error("Ange antal flaskor");
     v[k] = text ? Number(text) : null;
   }
+  const cost = v.price.replace(/\s/g, "").replace(",", ".");
+  if (cost && !/^\d+(\.\d{1,2})?$/.test(cost)) throw new Error("Pris per flaska ska vara ett belopp, t.ex. 249 eller 249,50");
+  v.price = cost ? Number(cost) : null;
   return { ...v, drink_estimated: form.elements.drink_estimated.checked, photo };
 }
 
@@ -301,12 +358,13 @@ async function save(force = false) {
 }
 
 function duplicate(w) {
-  const count = values().quantity;
+  const { quantity: count, price: cost, currency, store, store_ref } = values();
+  const purchase = { price: cost, currency, store, store_ref };
   $("duplicate").replaceChildren(
-    h("p", {}, `Du har redan ${full(w)} (${bottles(w.quantity)} hemma).`),
+    h("p", {}, `Du har redan ${full(w)} (${bottles(w.quantity)} hemma).${count && (cost !== null || store || store_ref) ? " Lägger du till flaskor här sparas köpuppgifterna från det nya köpet." : ""}`),
     h("div", { className: "row" },
       count ? h("button", { type: "button", className: "primary", onclick: async () => {
-        try { await more(w, count); $("edit").close(); } catch (e) { $("edit-error").textContent = e.message; }
+        try { await more(w, count, purchase); $("edit").close(); } catch (e) { $("edit-error").textContent = e.message; }
       } }, `Lägg till ${bottles(count)}`) : null,
       h("button", { type: "button", onclick: () => save(true) }, "Spara som nytt vin")));
   $("duplicate").hidden = false;
@@ -374,6 +432,7 @@ for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => view
 for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => b.closest("dialog").close();
 $("edit").addEventListener("close", () => { reading++; });
 $("add").onclick = () => openEdit();
+$("again").onclick = analyze;
 $("q").oninput = showHome;
 for (const id of ["sort", "f-type", "f-country", "f-grape", "f-status"]) $(id).onchange = showHome;
 $("ready").onclick = () => { $("ready").setAttribute("aria-pressed", $("ready").getAttribute("aria-pressed") !== "true"); showHome(); };

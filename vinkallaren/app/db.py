@@ -17,6 +17,14 @@ MIGRATIONS = [
       date TEXT NOT NULL, rating INT, note TEXT NOT NULL);
     CREATE INDEX tastings_wine ON tastings(wine_id);
     """,
+    """
+    ALTER TABLE wines ADD COLUMN price REAL;
+    ALTER TABLE wines ADD COLUMN currency TEXT NOT NULL DEFAULT '';
+    ALTER TABLE wines ADD COLUMN store TEXT NOT NULL DEFAULT '';
+    ALTER TABLE wines ADD COLUMN store_ref TEXT NOT NULL DEFAULT '';
+    ALTER TABLE wines ADD COLUMN food TEXT NOT NULL DEFAULT '';
+    ALTER TABLE wines ADD COLUMN food_why TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

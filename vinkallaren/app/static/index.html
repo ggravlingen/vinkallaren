@@ -60,7 +60,9 @@
           <label class="button primary">Fota etiketten<input type="file" accept="image/*" capture="environment"></label>
           <label class="button">Välj bild<input type="file" accept="image/*"></label>
         </div>
+        <div class="row"><button type="button" id="again" hidden>Ny AI-analys av etiketten</button></div>
         <p id="reading" role="status"></p>
+        <div id="changes" class="notice" hidden></div>
       </div>
       <label>Producent<input name="producer" maxlength="200" autocomplete="off" list="producers"></label>
       <label>Namn<input name="name" maxlength="200" autocomplete="off"></label>
@@ -79,13 +81,21 @@
         <label>Drick till år<input name="drink_to" inputmode="numeric" maxlength="4" autocomplete="off"></label>
       </div>
       <label class="check" id="estimated"><input type="checkbox" name="drink_estimated">Åren är en uppskattning av AI</label>
+      <label>Passar till<textarea name="food" rows="2" maxlength="500"></textarea></label>
+      <label>Varför det passar<textarea name="food_why" rows="3" maxlength="2000"></textarea></label>
+      <div class="pair">
+        <label>Pris per flaska<input name="price" inputmode="decimal" maxlength="12" autocomplete="off"></label>
+        <label>Valuta<select name="currency"></select></label>
+      </div>
+      <label>Köpt hos<input name="store" maxlength="200" autocomplete="off" list="stores"></label>
+      <label>Butikens artikelnummer<input name="store_ref" maxlength="100" autocomplete="off"></label>
       <label>Anteckning<textarea name="note" rows="3" maxlength="5000"></textarea></label>
       <div id="duplicate" class="notice" role="alert" hidden></div>
       <p class="error" id="edit-error" role="alert"></p>
     </div>
     <div class="foot"><button class="primary" id="save">Spara</button></div>
   </form>
-  <datalist id="producers"></datalist><datalist id="countries"></datalist><datalist id="regions"></datalist>
+  <datalist id="producers"></datalist><datalist id="countries"></datalist><datalist id="regions"></datalist><datalist id="stores"></datalist>
 </dialog>
 
 <dialog id="drink" aria-labelledby="drink-title">
