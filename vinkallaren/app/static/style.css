@@ -43,6 +43,7 @@ nav button[aria-current] { color: var(--text); font-weight: 650; box-shadow: ins
 #summary { padding: 16px 0 12px; font-size: 18px; }
 #summary b { font-variant-numeric: tabular-nums; }
 .row { display: flex; gap: 8px; margin-top: 8px; }
+dialog .row { flex-wrap: wrap; }
 .row > select { flex: 1; min-width: 0; }
 #filters { display: grid; grid-template-columns: 1fr 1fr; }
 .list { list-style: none; margin: 16px 0 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -92,6 +93,11 @@ dialog::backdrop { background: rgb(0 0 0 / .55); }
 .notice { background: var(--warn-bg); border-radius: 8px; padding: 12px; }
 .notice .row { flex-wrap: wrap; }
 .notice button { flex: 1; }
+#changes ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+#changes li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#changes li span { min-width: 0; }
+#changes li button { flex: none; }
+#again { flex: 1; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
 dt { color: var(--dim); } dd { margin: 0; }
 .window { position: relative; height: 10px; border-radius: 5px; background: var(--line); margin: 10px 0 6px; }

@@ -22,14 +22,33 @@ STATIC = Path(__file__).parent / "static"
 MAX_PHOTO = 5_000_000
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 COLUMNS = ("producer", "name", "vintage", "type", "country", "region", "grapes", "drink_from",
-           "drink_to", "drink_estimated", "quantity", "note", "photo")
+           "drink_to", "drink_estimated", "quantity", "note", "photo", "price", "currency", "store",
+           "store_ref", "food", "food_why")
 
 
 class Input(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 
-class Wine(Input):
+class Purchase(Input):
+    """Senaste köpet: pris per flaska, valuta, köpställe och butikens artikelnummer."""
+    price: float | None = Field(None, ge=0, le=10_000_000, allow_inf_nan=False)
+    currency: str = Field("", pattern="^([A-Z]{3})?$")
+    store: str = Field("", max_length=200)
+    store_ref: str = Field("", max_length=100)
+
+    @model_validator(mode="after")
+    def check_price(self):
+        if self.price is None:
+            self.currency = ""
+        elif not self.currency:
+            raise ValueError("Ange valuta för priset")
+        else:
+            self.price = round(self.price, 2)
+        return self
+
+
+class Wine(Purchase):
     producer: str = Field("", max_length=200)
     name: str = Field("", max_length=200)
     vintage: int | None = Field(None, ge=1800, le=2200)
@@ -42,6 +61,8 @@ class Wine(Input):
     drink_estimated: bool = False
     quantity: int = Field(1, ge=0, le=9999)
     note: str = Field("", max_length=5000)
+    food: str = Field("", max_length=500)
+    food_why: str = Field("", max_length=2000)
     photo: str | None = Field(None, pattern=rf"^{PHOTO.pattern}$")
 
     @model_validator(mode="after")
@@ -55,7 +76,7 @@ class Wine(Input):
         return self
 
 
-class Add(Input):
+class Add(Purchase):
     count: int = Field(1, ge=1, le=999)
 
 
@@ -187,6 +208,15 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
         with transaction() as con:
             find(con, "wines", wid)
             con.execute("UPDATE wines SET quantity=quantity+? WHERE id=?", (body.count, wid))
+            if body.price is not None:
+                con.execute("UPDATE wines SET price=?,currency=? WHERE id=?",
+                            (body.price, body.currency, wid))
+            if body.store:
+                # Ett gammalt artikelnummer gäller inte i en annan butik
+                con.execute("UPDATE wines SET store_ref=CASE WHEN store=? THEN store_ref ELSE '' END, "
+                            "store=? WHERE id=?", (body.store, body.store, wid))
+            if body.store_ref:
+                con.execute("UPDATE wines SET store_ref=? WHERE id=?", (body.store_ref, wid))
             return public(find(con, "wines", wid))
 
     @app.post("/api/wines/{wid}/drink", status_code=201)
@@ -266,9 +296,11 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read):
             return spreadsheet(
                 "viner.csv",
                 ["Producent", "Namn", "Årgång", "Typ", "Land", "Region", "Druvor", "Drick från",
-                 "Drick till", "Antal", "Anteckning"],
+                 "Drick till", "Antal", "Pris", "Valuta", "Köpt hos", "Artikelnummer", "Passar till", "Varför",
+                 "Anteckning"],
                 con.execute("SELECT producer,name,vintage,type,country,region,grapes,drink_from,"
-                            "drink_to,quantity,note FROM wines ORDER BY producer,name,vintage").fetchall())
+                            "drink_to,quantity,replace(price,'.',','),currency,store,store_ref,food,food_why,"
+                            "note FROM wines ORDER BY producer,name,vintage").fetchall())
 
     @app.get("/api/export/druckit.csv")
     def export_tastings():

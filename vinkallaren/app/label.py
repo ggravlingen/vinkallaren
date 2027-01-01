@@ -17,7 +17,7 @@ PROMPT = """Bilden ska föreställa etiketten på en vinflaska. Svara med enbart
 utan förklaring, med exakt dessa fält:
 
 {{"is_wine": true, "producer": "", "name": "", "vintage": 2020, "type": "", "country": "", \
-"region": "", "grapes": [""], "drink_from": 2024, "drink_to": 2030}}
+"region": "", "grapes": [""], "drink_from": 2024, "drink_to": 2030, "food": ["", ""], "food_why": ""}}
 
 - is_wine: false om bilden inte visar ett vin.
 - producer, name, vintage: det som står på etiketten. Upprepa inte producenten eller årgången i name. \
@@ -27,6 +27,9 @@ Har vinet inget eget namn, använd ursprungsbeteckningen eller druvan. vintage �
 Skriv land på svenska. Ange druvor med sina vanliga namn, den dominerande först.
 - drink_from, drink_to: din uppskattning av första och sista år då vinet är bra att dricka, utifrån vintyp, \
 ursprung, kvalitetsnivå och årgång. Saknas årgång, räkna från i år ({year}).
+- food: två till fyra konkreta maträtter på svenska som passar just det här vinet.
+- food_why: en eller två meningar på svenska om varför de passar, utifrån vinets syra, tanniner, sötma, \
+fyllighet eller smak.
 - Använd null i ett fält om du inte vet. Gissa inte. Siffrorna ovan är bara exempel."""
 
 
@@ -105,8 +108,16 @@ def clean(found: dict) -> dict:
 
     if found.get("is_wine") is False:
         raise LabelError("Hittade inget vin i bilden. Försök med en ny bild.")
-    grapes = found.get("grapes")
-    grapes = grapes if isinstance(grapes, list) else [grapes]
+    def listed(value, each, limit):
+        """Kommaseparerat. Ryms inte allt utelämnas hela poster från slutet."""
+        out = ""
+        for item in value if isinstance(value, list) else [value]:
+            item = text(item, each)
+            longer = f"{out}, {item}" if out and item else out or item
+            if len(longer) <= limit:
+                out = longer
+        return out
+
     kind = text(found.get("type"), 20).casefold()
     first, last = year(found.get("drink_from")), year(found.get("drink_to"))
     if first and last and first > last:
@@ -115,7 +126,8 @@ def clean(found: dict) -> dict:
         "producer": text(found.get("producer"), 200), "name": text(found.get("name"), 200),
         "vintage": year(found.get("vintage")), "type": kind if kind in TYPES else "",
         "country": text(found.get("country"), 100), "region": text(found.get("region"), 200),
-        "grapes": ", ".join(filter(None, (text(g, 60) for g in grapes)))[:300],
+        "grapes": listed(found.get("grapes"), 60, 300),
+        "food": listed(found.get("food"), 300, 500), "food_why": text(found.get("food_why"), 2000),
         "drink_from": first, "drink_to": last, "drink_estimated": bool(first or last)}
     if not out["producer"] and not out["name"]:
         raise LabelError("Etiketten gick inte att läsa. Försök med en ny bild.")
