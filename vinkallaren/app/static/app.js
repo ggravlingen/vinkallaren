@@ -1,6 +1,8 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const TYPES = ["rött", "vitt", "rosé", "mousserande", "sött", "starkvin"];
+const GROUPS = [...TYPES, ""];
+const GROUP = { "rött": "Röda", "vitt": "Vita", "rosé": "Rosé", "mousserande": "Mousserande", "sött": "Söta", "starkvin": "Starkviner", "": "Utan typ" };
 const STATUS = { nu: "Drick nu", snart: "Drick snart", vänta: "Vänta", passerat: "Passerat", okänt: "Inget drickfönster" };
 const CURRENCIES = ["SEK", "EUR", "DKK", "NOK", "USD", "GBP", "CHF", "CZK", "HUF", "PLN", "AUD", "NZD", "ZAR", "CAD", "JPY"];
 const collator = new Intl.Collator("sv");
@@ -118,15 +120,19 @@ function showHome() {
   $("summary").hidden = $("tools").hidden = !home.length;
   $("home-empty").textContent = !home.length ? "Inga flaskor hemma än. Tryck på Lägg till och fota din första etikett."
     : !shown.length ? "Inga viner passar sökningen." : "";
-  $("wines").replaceChildren(...shown.map((w) => h("li", {}, h("button", { type: "button", className: "item", onclick: () => openWine(w.id) },
+  const item = (w) => h("li", {}, h("button", { type: "button", className: "item", onclick: () => openWine(w.id) },
     picture(w),
     h("span", { className: "txt" },
       h("span", { className: "title" }, full(w)),
-      h("span", { className: "sub" }, [capital(w.type), w.region || w.country].filter(Boolean).join(", ")),
+      w.region || w.country ? h("span", { className: "sub" }, w.region || w.country) : null,
       w.status === "okänt" ? null : h("span", { className: "sub" }, h("span", { className: `tag ${w.status}` }, STATUS[w.status]), ` ${years(w)}`),
       // Visar varför vinet kom med när man söker på mat
       words.some((x) => w.food.toLocaleLowerCase("sv").includes(x)) ? h("span", { className: "sub" }, `Passar till: ${w.food}`) : null),
-    h("span", { className: "count" }, `${w.quantity}`, h("small", {}, " st"))))));
+    h("span", { className: "count" }, `${w.quantity}`, h("small", {}, " st"))));
+  const groups = GROUPS.map((t) => [t, shown.filter((w) => w.type === t)]).filter(([, list]) => list.length);
+  $("wines").replaceChildren(...groups.map(([t, list]) => h("section", {},
+    h("h2", { className: "group" }, GROUP[t], h("span", {}, bottles(sum(list)))),
+    h("ul", { className: "list" }, list.map(item)))));
 }
 
 // --- Druckit ---
