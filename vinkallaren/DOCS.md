@@ -54,19 +54,19 @@ Originalet sparas också. AI läser det, och du kan göra om inpassningen med **
 
 ## Mat
 AI:n föreslår maträtter och förklarar varför de passar när den läser etiketten. Det är förslag som
-du kan ändra. Viner som lades in före version 1.1.0 får förslag med **Ny AI-analys**.
+du kan ändra. Viner som lades in före version 1.1.0 får förslag om etiketten läses av igen, se nedan.
 
 Skriv en maträtt i sökfältet så visas viner som har den under **Passar till**.
 
-## Lär dig mer om vinet
-Öppna ett vin och tryck på **Lär dig mer om vinet**. AI:n skriver en guide utifrån det du har sparat: producent,
-namn, årgång, typ, ursprung och druvor. Guiden sparas. Ändrar du någon av de uppgifterna tas den bort, så att
+## Om vinet
+Öppna ett vin och tryck på **Om vinet**. AI:n skriver en guide utifrån det du har sparat: producent,
+namn, årgång, typ, ursprung och druvor. Guiden sparas och fälls ut med samma rad. Ändrar du någon av de uppgifterna tas den bort, så att
 du kan skriva en ny. Den beskriver vad som är typiskt för vinet, inte just din flaska.
 
-## Ny AI-analys
-Öppna ett vin som har en bild och tryck på **Ny AI-analys**. Formuläret fylls i på nytt från bilden,
+## Läsa av etiketten igen
+Öppna ett vin, tryck på **Ändra** och sedan på stjärnikonen bredvid **Passa in bilden**. Formuläret fylls i på nytt från bilden,
 och fält som skiljer sig från dina listas så att du kan behålla det du hade. Inget sparas förrän du
-trycker på **Spara**. Saknar vinet bild lägger du till en under **Ändra** först.
+trycker på **Spara**. Saknar vinet bild lägger du till en först.
 
 ## Pris och köpställe
 Uppgifterna gäller det senaste köpet av vinet. Köper du samma vin igen till ett annat pris ersätts
