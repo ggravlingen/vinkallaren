@@ -38,6 +38,8 @@ Läser modellen fel ofta, prova en annan. Kontrollera alltid årgång och drickf
 AI:n föreslår maträtter och förklarar varför de passar när den läser etiketten. Det är förslag som
 du kan ändra. Viner som lades in före version 1.1.0 får förslag med **Ny AI-analys**.
 
+Skriv en maträtt i sökfältet så visas viner som har den under **Passar till**.
+
 ## Ny AI-analys
 Öppna ett vin som har en bild och tryck på **Ny AI-analys**. Formuläret fylls i på nytt från bilden,
 och fält som skiljer sig från dina listas så att du kan behålla det du hade. Inget sparas förrän du
@@ -46,6 +48,7 @@ trycker på **Spara**. Saknar vinet bild lägger du till en under **Ändra** fö
 ## Pris och köpställe
 Uppgifterna gäller det senaste köpet av vinet. Köper du samma vin igen till ett annat pris ersätts
 det gamla. Butikens artikelnummer, till exempel Systembolagets, går att söka på.
+Är vinet köpt på Systembolaget blir numret en länk till vinets sida där.
 
 ## Din data
 Allt ligger i appens egen mapp och följer med i Home Assistants säkerhetskopior. Appen stoppas

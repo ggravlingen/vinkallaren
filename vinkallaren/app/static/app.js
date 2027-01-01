@@ -63,6 +63,12 @@ function years(w) {
   return w.drink_from ? `från ${w.drink_from}` : w.drink_to ? `till ${w.drink_to}` : "";
 }
 const price = (w) => (w.price === null ? "" : `${w.price.toLocaleString("sv-SE", { minimumFractionDigits: w.price % 1 ? 2 : 0 })} ${w.currency}`);
+// Systembolagets sida för vinet, om det är köpt där och numret är ifyllt
+const shopLink = (w) => {
+  const number = w.store_ref.replace(/[\s-]/g, "");
+  return /systembolaget/i.test(w.store) && /^\d+$/.test(number)
+    ? h("a", { href: `https://www.systembolaget.se/produkt/vin/${number}/`, target: "_blank", rel: "noopener noreferrer", ariaLabel: `${w.store_ref}, öppna hos Systembolaget` }, w.store_ref) : w.store_ref;
+};
 const picture = (w) => w.photo
   ? h("img", { className: "pic", src: `api/photo/${w.photo}`, alt: "", loading: "lazy" })
   : h("span", { className: "pic", ariaHidden: "true" }, (title(w)[0] || "").toUpperCase());
@@ -117,7 +123,9 @@ function showHome() {
     h("span", { className: "txt" },
       h("span", { className: "title" }, full(w)),
       h("span", { className: "sub" }, [capital(w.type), w.region || w.country].filter(Boolean).join(", ")),
-      w.status === "okänt" ? null : h("span", { className: "sub" }, h("span", { className: `tag ${w.status}` }, STATUS[w.status]), ` ${years(w)}`)),
+      w.status === "okänt" ? null : h("span", { className: "sub" }, h("span", { className: `tag ${w.status}` }, STATUS[w.status]), ` ${years(w)}`),
+      // Visar varför vinet kom med när man söker på mat
+      words.some((x) => w.food.toLocaleLowerCase("sv").includes(x)) ? h("span", { className: "sub" }, `Passar till: ${w.food}`) : null),
     h("span", { className: "count" }, `${w.quantity}`, h("small", {}, " st"))))));
 }
 
@@ -164,7 +172,7 @@ function windowBar(w) {
 async function openWine(id) {
   let w;
   try { w = await api(`wines/${id}`); } catch (e) { return toast(e.message); }
-  const facts = [["Typ", capital(w.type)], ["Land", w.country], ["Region", w.region], ["Druvor", w.grapes], ["Pris", price(w)], ["Köpt hos", w.store], ["Artikelnummer", w.store_ref]].filter(([, v]) => v);
+  const facts = [["Typ", capital(w.type)], ["Land", w.country], ["Region", w.region], ["Druvor", w.grapes], ["Pris", price(w)], ["Köpt hos", w.store], ["Artikelnummer", shopLink(w)]].filter(([, v]) => v);
   const dialog = $("wine");
   dialog.replaceChildren(
     h("div", { className: "bar" }, h("h2", { id: "wine-title" }, full(w)), h("button", { type: "button", onclick: () => dialog.close() }, "Stäng")),
