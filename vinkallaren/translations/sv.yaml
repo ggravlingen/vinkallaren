@@ -7,4 +7,4 @@ configuration:
     description: Regionen som nyckeln hör till, t.ex. eu-north-1 (Stockholm).
   model:
     name: Modell
-    description: Modellens id i Bedrock. Prefixet eu. håller behandlingen inom EU.
+    description: Id för en modell i Bedrock som kan läsa bilder. Se dokumentationen för förslag.

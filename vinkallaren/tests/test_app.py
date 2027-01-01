@@ -1,10 +1,10 @@
+import base64
 import json
 import os
 import sqlite3
 import time
 
-import anthropic
-import httpx2
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -163,14 +163,14 @@ def test_unused_photos_removed(api, conf):
     assert {p.name for p in (conf.data / "photos").iterdir()} == {kept, new}
 
 
-# --- etikett, med riktig SDK men simulerat nätverk ---
+# --- etikett, med simulerat nätverk ---
 
 ANSWER = {"is_wine": True, "producer": "G.D. Vajra", "name": "Barolo Albe", "vintage": 2019,
           "type": "rött", "country": "Italien", "region": "Piemonte", "grapes": ["Nebbiolo"],
           "drink_from": 2024, "drink_to": 2034}
 
 
-def fake(conf, status=200, answer=ANSWER, stop="end_turn", raises=None):
+def fake(status=200, answer=ANSWER, stop="end_turn", raises=None, body=None):
     seen = []
 
     def handle(request):
@@ -178,51 +178,55 @@ def fake(conf, status=200, answer=ANSWER, stop="end_turn", raises=None):
         if raises:
             raise raises
         if status != 200:
-            return httpx2.Response(status, json={"message": "nej"})
+            return httpx.Response(status, json={"message": "nej"})
         text = answer if isinstance(answer, str) else json.dumps(answer)
-        return httpx2.Response(200, json={
-            "id": "m", "type": "message", "role": "assistant", "model": "x", "stop_reason": stop,
-            "stop_sequence": None, "content": [{"type": "text", "text": text}] if text else [],
-            "usage": {"input_tokens": 9, "output_tokens": 9}})
-    client = anthropic.AnthropicBedrock(
-        api_key=conf.api_key, aws_region=conf.region, max_retries=0,
-        http_client=httpx2.Client(transport=httpx2.MockTransport(handle)))
-    return client, seen
+        return httpx.Response(200, json=body or {
+            "output": {"message": {"role": "assistant", "content": [
+                {"reasoningContent": {"reasoningText": {"text": "{hm}"}}}, {"text": text}]}},
+            "stopReason": stop, "usage": {"inputTokens": 9, "outputTokens": 9}})
+    return httpx.MockTransport(handle), seen
 
 
 def test_label(conf):
-    client, seen = fake(conf)
-    got = label.read(JPEG, conf, client)
+    transport, seen = fake()
+    got = label.read(JPEG, conf, transport)
     assert got == {"producer": "G.D. Vajra", "name": "Barolo Albe", "vintage": 2019, "type": "rött",
                    "country": "Italien", "region": "Piemonte", "grapes": "Nebbiolo",
                    "drink_from": 2024, "drink_to": 2034, "drink_estimated": True}
     main.Wine(**got)
-    request, body = seen[0], json.loads(seen[0].content)
-    assert request.url.host == "bedrock-runtime.eu-north-1.amazonaws.com"
-    assert "eu.anthropic.claude-sonnet-5-5" in str(request.url)
+    request, block = seen[0], json.loads(seen[0].content)["messages"][0]["content"][0]
+    assert str(request.url) == ("https://bedrock-runtime.eu-north-1.amazonaws.com"
+                                "/model/eu.amazon.nova-2-lite-v1%3A0/converse")
     assert request.headers["authorization"] == "Bearer hemlig-nyckel"
-    assert body["output_config"]["effort"] == "low"
-    assert body["output_config"]["format"]["type"] == "json_schema"
+    assert base64.b64decode(block["image"]["source"]["bytes"]) == JPEG
 
 
-def test_label_bad_years(conf):
-    client, _ = fake(conf, answer=ANSWER | {"vintage": 0, "drink_from": 2040, "type": None})
-    got = label.read(JPEG, conf, client)
-    assert (got["vintage"], got["drink_from"], got["drink_estimated"], got["type"]) == (None, None, False, "")
+def test_label_sloppy_answer(conf):
+    """Mindre modeller följer inte alltid formatet. Användbara fält ska ändå komma med."""
+    sloppy = ANSWER | {"vintage": "2019", "type": "Rött", "grapes": "Nebbiolo", "region": None,
+                       "country": "null", "drink_from": 2040, "producer": ["x"]}
+    transport, _ = fake(answer=f"Här är svaret:\n```json\n{json.dumps(sloppy)}\n```\nSkål!")
+    got = label.read(JPEG, conf, transport)
+    assert got == {"producer": "", "name": "Barolo Albe", "vintage": 2019, "type": "rött",
+                   "country": "", "region": "", "grapes": "Nebbiolo",
+                   "drink_from": None, "drink_to": None, "drink_estimated": False}
+    main.Wine(**got)
 
 
 @pytest.mark.parametrize("case,text", [
     ({"status": 403}, "nekade åtkomst"), ({"status": 401}, "nekade åtkomst"),
-    ({"status": 400}, "finns i eu-north-1"), ({"status": 404}, "finns i eu-north-1"),
+    ({"status": 400}, "kan läsa bilder"), ({"status": 404}, "finns i eu-north-1"),
     ({"status": 429}, "Vänta"), ({"status": 503}, "tillfälligt"),
-    ({"raises": httpx2.ConnectError("x")}, "ingen kontakt"),
-    ({"answer": '{"is_wine": tr'}, "tolka"), ({"answer": "", "stop": "refusal"}, "ny bild"),
+    ({"raises": httpx.ConnectError("x")}, "ingen kontakt"),
+    ({"raises": httpx.ReadTimeout("x")}, "ingen kontakt"),
+    ({"answer": '{"is_wine": tr', "stop": "max_tokens"}, "tolka"), ({"answer": "Nej."}, "tolka"),
+    ({"body": {"output": {}}}, "tolka"), ({"answer": "", "stop": "content_filtered"}, "ville inte"),
     ({"answer": ANSWER | {"is_wine": False}}, "inget vin"),
+    ({"answer": {"is_wine": True}}, "ny bild"),
 ])
 def test_label_errors(conf, capsys, case, text):
-    client, _ = fake(conf, **case)
     with pytest.raises(label.LabelError, match=text):
-        label.read(JPEG, conf, client)
+        label.read(JPEG, conf, fake(**case)[0])
     assert conf.api_key not in capsys.readouterr().out
 
 

@@ -3,7 +3,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-MODEL = "eu.anthropic.claude-sonnet-5-5"
+MODEL = "eu.amazon.nova-2-lite-v1:0"
 REGION = "eu-north-1"
 
 
