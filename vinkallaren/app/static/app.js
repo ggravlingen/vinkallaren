@@ -141,7 +141,7 @@ async function refresh() {
 async function view(name) {
   for (const id of ["home", "log"]) $(id).hidden = id !== name;
   for (const b of document.querySelectorAll("[data-view]")) b.toggleAttribute("aria-current", b.dataset.view === name);
-  scrollTo(0, 0);
+  document.querySelector("main").scrollTop = 0;
   await refresh();
 }
 
@@ -378,6 +378,30 @@ $("q").oninput = showHome;
 for (const id of ["sort", "f-type", "f-country", "f-grape", "f-status"]) $(id).onchange = showHome;
 $("ready").onclick = () => { $("ready").setAttribute("aria-pressed", $("ready").getAttribute("aria-pressed") !== "true"); showHome(); };
 $("more").onclick = () => { $("filters").hidden = !$("filters").hidden; $("more").setAttribute("aria-expanded", !$("filters").hidden); };
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });
+
+// Home Assistants iOS-app kan lämna sidan oritad tills något tvingar fram en omritning.
+// Slå därför kort på ett eget lager för sidan och ramen den ligger i. setTimeout i stället
+// för requestAnimationFrame, som kan vara pausad då.
+let repainting = false;
+function repaint() {
+  if (repainting) return;
+  repainting = true;
+  const elements = [document.documentElement];
+  try { if (window.frameElement) elements.push(window.frameElement); } catch { /* ramen är inte åtkomlig */ }
+  const before = elements.map((el) => el.style.transform);
+  for (const el of elements) el.style.transform = "translateZ(0)";
+  setTimeout(() => {
+    elements.forEach((el, i) => { el.style.transform = before[i]; });
+    repainting = false;
+  }, 50);
+}
+const repaintSoon = () => [100, 400, 1000].forEach((ms) => setTimeout(repaint, ms));
+window.addEventListener("load", repaintSoon);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  repaintSoon();
+  refresh().catch(() => {});
+});
+
 api("config").then((c) => { ai = c.ai; }).catch(() => {});
-view("home").catch((e) => { $("home-empty").textContent = e.message; });
+view("home").catch((e) => { $("home-empty").textContent = e.message; }).finally(repaint);
