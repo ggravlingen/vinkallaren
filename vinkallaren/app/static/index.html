@@ -43,7 +43,10 @@
     <p class="empty" id="home-empty" role="status"></p>
   </section>
   <section id="log" hidden>
+    <div class="row"><button type="button" id="out">Drack ute</button></div>
+    <div id="notes-list" hidden><h2 class="group">Vill köpa<span>Gott du drack ute</span></h2><ul id="notes" class="list"></ul></div>
     <div id="again-list" hidden></div>
+    <h2 class="group" id="log-title" hidden>Druckit</h2>
     <ul id="tastings" class="list"></ul>
     <p class="empty" id="log-empty" role="status"></p>
     <p class="export">Spara en kopia: <a href="api/export/viner.csv" download>viner</a>, <a href="api/export/druckit.csv" download>druckit</a> (CSV)</p>
@@ -67,7 +70,7 @@
           <label class="button primary">Fota flaskan<input type="file" accept="image/*" capture="environment"></label>
           <label class="button">Välj bild<input type="file" accept="image/*"></label>
         </div>
-        <div class="row" id="many"><label class="button">Flera bilder till kön<input type="file" accept="image/*" multiple></label></div>
+        <div class="row" id="many"><label class="button">Flera bilder till kön<input type="file" accept="image/*" multiple></label><button type="button" id="out-add">Drack ute</button></div>
         <div class="row"><button type="button" id="reframe" hidden>Passa in bilden</button><button type="button" id="again" class="quiet" aria-label="Läs av etiketten igen med AI" title="Läs av etiketten igen med AI" hidden><span class="spark"></span></button></div>
         <p id="reading" role="status"></p>
         <div id="changes" class="notice" hidden></div>
@@ -143,8 +146,16 @@
     <div class="bar"><h2 id="drink-title"></h2><button type="button" data-close>Avbryt</button></div>
     <div class="body">
       <p id="drink-wine" class="dim"></p>
+      <img id="snap" class="big" alt="Din bild" hidden>
+      <div class="row" id="drink-pick">
+        <label class="button primary">Ta bild<input type="file" accept="image/*" capture="environment"></label>
+        <label class="button">Välj bild<input type="file" accept="image/*"></label>
+      </div>
+      <button type="button" id="buy">Lägg in på riktigt</button>
+      <button type="button" id="note-again">Läs etiketten igen</button>
       <fieldset><legend>Betyg (frivilligt)</legend><div id="rating"></div></fieldset>
-      <label>Anteckning (frivilligt)<textarea name="note" rows="3" maxlength="5000"></textarea></label>
+      <label><span id="note-label"></span><textarea name="note" rows="3" maxlength="5000"></textarea></label>
+      <label id="place-label">Plats (frivilligt)<input name="place" maxlength="200" autocomplete="off"></label>
       <label>Datum<input type="date" name="date"></label>
       <p class="error" id="drink-error" role="alert"></p>
     </div>

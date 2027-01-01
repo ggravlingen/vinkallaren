@@ -46,7 +46,10 @@ nav button[aria-current] { color: var(--text); font-weight: 650; box-shadow: ins
 #overview .quiet { flex: none; text-decoration: underline; text-underline-offset: 3px; }
 #again-list li { display: flex; align-items: center; }
 #again-list .item { flex: 1; width: auto; min-width: 0; }
-#again-list:not([hidden]) + .list { margin-top: 0; }
+#log-title + .list { margin-top: 0; }
+#log > .row { margin-top: 16px; }
+#drink-pick { margin-top: 0; }
+#snap { max-height: 180px; }
 .buy { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; }
 #summary b { font-variant-numeric: tabular-nums; }
 .row { display: flex; gap: 8px; margin-top: 8px; }
