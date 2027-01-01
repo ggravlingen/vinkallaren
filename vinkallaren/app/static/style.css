@@ -59,7 +59,8 @@ dialog .row { flex-wrap: wrap; }
 .txt > span { display: block; }
 .title { font-weight: 600; line-height: 1.3; }
 .sub { color: var(--dim); font-size: 14px; }
-.count { flex: none; font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.txt > .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.count { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
 .count small { font-size: 13px; font-weight: 400; color: var(--dim); }
 .tag { display: inline-block; font-size: 13px; border-radius: 5px; padding: 1px 7px; background: var(--bg); color: var(--dim); }
 .tag.nu { background: var(--ok-bg); color: var(--ok); }

@@ -2,7 +2,7 @@
 
 ## 1.2.1
 - Fotomallen: det går att zooma ut längre, även när en del av flaskan saknas i fotot. Tomrummet fylls med bakgrundens färger
-- Antalet flaskor i listan är mindre
+- Antalet flaskor i listan är mindre och står på samma rad som vinets namn
 
 ## 1.2.0
 - **Kö för foton:** fota med telefonens vanliga kamera när du saknar täckning och välj alla bilder på en gång senare. AI läser etiketterna medan du gör annat, och du granskar och sparar när det passar

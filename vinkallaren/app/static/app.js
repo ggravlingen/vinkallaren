@@ -123,12 +123,12 @@ function showHome() {
   const item = (w) => h("li", {}, h("button", { type: "button", className: "item", onclick: () => openWine(w.id) },
     picture(w),
     h("span", { className: "txt" },
-      h("span", { className: "title" }, full(w)),
+      h("span", { className: "head" }, h("span", { className: "title" }, full(w)),
+        h("span", { className: "count" }, `${w.quantity}`, h("small", {}, " st"))),
       w.region || w.country ? h("span", { className: "sub" }, w.region || w.country) : null,
       w.status === "okänt" ? null : h("span", { className: "sub" }, h("span", { className: `tag ${w.status}` }, STATUS[w.status]), ` ${years(w)}`),
       // Visar varför vinet kom med när man söker på mat
-      words.some((x) => w.food.toLocaleLowerCase("sv").includes(x)) ? h("span", { className: "sub" }, `Passar till: ${w.food}`) : null),
-    h("span", { className: "count" }, `${w.quantity}`, h("small", {}, " st"))));
+      words.some((x) => w.food.toLocaleLowerCase("sv").includes(x)) ? h("span", { className: "sub" }, `Passar till: ${w.food}`) : null)));
   const groups = GROUPS.map((t) => [t, shown.filter((w) => w.type === t)]).filter(([, list]) => list.length);
   $("wines").replaceChildren(...groups.map(([t, list]) => h("section", {},
     h("h2", { className: "group" }, GROUP[t], h("span", {}, bottles(sum(list)))),
