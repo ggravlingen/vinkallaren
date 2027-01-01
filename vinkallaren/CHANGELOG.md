@@ -1,5 +1,9 @@
 # Ändringar
 
+## 1.5.0
+- **Drack ute:** spara en snabb bild med vad du drack vinet till, betyg och plats. Den hamnar under **Vill köpa** i **Druckit**, och blir historik på vinet när du har köpt det och lagt in det på riktigt
+- Säkerhetskopiera före uppdateringen om du vill kunna gå tillbaka. Databasen fungerar inte med äldre versioner efteråt
+
 ## 1.4.0
 - **Köp igen:** överst i **Druckit** visas viner som du har gett minst 4 i snitt men inte har hemma, med länk till Systembolaget när artikelnumret finns
 - **Statistik:** vad vinerna hemma har kostat, hur de fördelar sig, vad du har druckit och vilka typer, länder och druvor du brukar tycka om

@@ -58,6 +58,14 @@ du kan ändra. Viner som lades in före version 1.1.0 får förslag om etiketten
 
 Skriv en maträtt i sökfältet så visas viner som har den under **Passar till**.
 
+## Drack ute
+Tryck på **Drack ute** i **Druckit** eller i **Lägg till**, ta en bild och skriv vad du drack vinet till. Betyg och
+plats är frivilligt. Appen läser etiketten på egen hand och anteckningen hamnar under **Vill köpa**. Utan täckning:
+fota med telefonens kamera, välj bilden senare och ändra datumet.
+
+När du har köpt vinet öppnar du anteckningen och trycker på **Lägg in på riktigt**. Anteckningen flyttar då till
+vinets sida. Antalet flaskor påverkas inte av det du dricker ute.
+
 ## Köp igen
 Överst i **Druckit** visas viner som har minst 4 i snittbetyg och är slut hemma. Har du en annan årgång av vinet
 hemma visas det inte. **Köp** går till Systembolaget om vinet är köpt där och har ett artikelnummer.

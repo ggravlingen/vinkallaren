@@ -89,6 +89,11 @@ class Tasting(Input):
     date: dt.date | None = None
     rating: int | None = Field(None, ge=1, le=5)
     note: str = Field("", max_length=5000)
+    place: str = Field("", max_length=200)
+
+
+class Note(Tasting):
+    photo: str
 
 
 class PhotoRef(Input):
@@ -152,11 +157,15 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
             "guide": json.loads(row["guide"]) if row["guide"] else None,
             "status": wine.status(row["drink_from"], row["drink_to"], dt.date.today().year)}
 
+    def used_photos():
+        with transaction() as con:
+            return {r[0] for r in con.execute(
+                "SELECT photo FROM wines UNION SELECT framed FROM wines UNION SELECT photo FROM queue "
+                "UNION SELECT out_photo FROM tastings")}
+
     def remove_unused_photos():
         """Bilder från formulär som aldrig sparades."""
-        with transaction() as con:
-            used = {r[0] for r in con.execute(
-                "SELECT photo FROM wines UNION SELECT framed FROM wines UNION SELECT photo FROM queue")}
+        used = used_photos()
         for path in photos.iterdir():
             if path.name not in used and path.stat().st_mtime < time.time() - 86400:
                 path.unlink()
@@ -168,7 +177,7 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
             photo_path(name)
 
     def unlink(names):
-        for name in filter(None, names):
+        for name in set(filter(None, names)) - used_photos():
             (photos / name).unlink(missing_ok=True)
 
     # Kön läses av högst en tråd i taget, som avslutas när inget väntar
@@ -218,10 +227,14 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
         con.execute("UPDATE queue SET status='väntar' WHERE status='läser'")
     start_reading()
 
-    def leave_queue(con, qid):
+    def leave_queue(con, qid, wid):
         """Bilden är hanterad. Är den redan borta har någon annan sparat den."""
         if qid is not None:
-            find(con, "queue", qid)
+            q = find(con, "queue", qid)
+            if q["out"]:  # det som dracks ute blir historik på vinet
+                con.execute("INSERT INTO tastings(wine_id,date,rating,note,place,out,out_photo) "
+                            "VALUES(?,?,?,?,?,1,?)",
+                            (wid, q["date"], q["rating"], q["note"], q["place"], q["photo"]))
             con.execute("DELETE FROM queue WHERE id=?", (qid,))
 
     @app.get("/api/wines")
@@ -238,10 +251,10 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
                 for r in con.execute("SELECT * FROM wines"):
                     if wine.key(r["producer"], r["name"], r["vintage"]) == wanted:
                         return JSONResponse({"detail": "Vinet finns redan", "match": public(r)}, 409)
-            leave_queue(con, queue)
             values = body.model_dump()
             cur = con.execute(f"INSERT INTO wines({','.join(COLUMNS)}) "
                               f"VALUES({','.join('?' * len(COLUMNS))})", [values[c] for c in COLUMNS])
+            leave_queue(con, queue, cur.lastrowid)
             return public(find(con, "wines", cur.lastrowid))
 
     @app.get("/api/wines/{wid}")
@@ -268,14 +281,15 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
     def delete(wid: int):
         with transaction() as con:
             old = find(con, "wines", wid)
+            taken = [r[0] for r in con.execute("SELECT out_photo FROM tastings WHERE wine_id=?", (wid,))]
             con.execute("DELETE FROM wines WHERE id=?", (wid,))
-        unlink([old["photo"], old["framed"]])
+        unlink([old["photo"], old["framed"], *taken])
 
     @app.post("/api/wines/{wid}/add")
     def add(wid: int, body: Add, queue: int | None = None):
         with transaction() as con:
             find(con, "wines", wid)
-            leave_queue(con, queue)  # bilden städas bort vid nästa start
+            leave_queue(con, queue, wid)  # bilden städas bort vid nästa start
             con.execute("UPDATE wines SET quantity=quantity+? WHERE id=?", (body.count, wid))
             if body.price is not None:
                 con.execute("UPDATE wines SET price=?,currency=? WHERE id=?",
@@ -326,17 +340,19 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
     def update_tasting(tid: int, body: Tasting):
         with transaction() as con:
             day = body.date.isoformat() if body.date else find(con, "tastings", tid)["date"]
-            con.execute("UPDATE tastings SET date=?,rating=?,note=? WHERE id=?",
-                        (day, body.rating, body.note, tid))
+            con.execute("UPDATE tastings SET date=?,rating=?,note=?,place=? WHERE id=?",
+                        (day, body.rating, body.note, body.place, tid))
             return dict(find(con, "tastings", tid))
 
     @app.delete("/api/tastings/{tid}", status_code=204)
     def undo(tid: int):
-        """Ångrar: anteckningen tas bort och flaskan läggs tillbaka."""
+        """Ångrar: anteckningen tas bort och flaskan läggs tillbaka, om den kom hemifrån."""
         with transaction() as con:
             row = find(con, "tastings", tid)
             con.execute("DELETE FROM tastings WHERE id=?", (tid,))
-            con.execute("UPDATE wines SET quantity=quantity+1 WHERE id=?", (row["wine_id"],))
+            if not row["out"]:
+                con.execute("UPDATE wines SET quantity=quantity+1 WHERE id=?", (row["wine_id"],))
+        unlink([row["out_photo"]])
 
     async def store(request: Request) -> str:
         data = bytearray()
@@ -371,6 +387,28 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
             row = queued(find(con, "queue", cur.lastrowid))
         start_reading()
         return row
+
+    @app.post("/api/notes", status_code=201)
+    def create_note(body: Note):
+        """Något gott som dracks ute. Etiketten läses i kön, men vinet läggs in först när det är köpt."""
+        photo_path(body.photo)
+        with transaction() as con:
+            cur = con.execute(
+                "INSERT INTO queue(photo,status,out,note,place,date,rating) VALUES(?,?,1,?,?,?,?)",
+                (body.photo, "väntar" if settings.api_key else "klar", body.note, body.place,
+                 (body.date or dt.date.today()).isoformat(), body.rating))
+            row = queued(find(con, "queue", cur.lastrowid))
+        start_reading()
+        return row
+
+    @app.put("/api/notes/{qid}")
+    def update_note(qid: int, body: Tasting):
+        with transaction() as con:
+            old = find(con, "queue", qid)
+            day = body.date.isoformat() if body.date else old["date"]
+            con.execute("UPDATE queue SET date=?,rating=?,note=?,place=? WHERE id=? AND out=1",
+                        (day, body.rating, body.note, body.place, qid))
+            return queued(find(con, "queue", qid))
 
     @app.post("/api/queue/{qid}/retry")
     def retry(qid: int):
@@ -429,8 +467,9 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
     def export_tastings():
         with transaction() as con:
             return spreadsheet(
-                "druckit.csv", ["Datum", "Producent", "Namn", "Årgång", "Betyg", "Anteckning"],
-                con.execute("SELECT t.date,w.producer,w.name,w.vintage,t.rating,t.note FROM tastings t "
+                "druckit.csv", ["Datum", "Producent", "Namn", "Årgång", "Betyg", "Anteckning", "Ute", "Plats"],
+                con.execute("SELECT t.date,w.producer,w.name,w.vintage,t.rating,t.note,"
+                            "CASE t.out WHEN 1 THEN 'ja' ELSE '' END,t.place FROM tastings t "
                             "JOIN wines w ON w.id=t.wine_id ORDER BY t.date,t.id").fetchall())
 
     page = index_html()

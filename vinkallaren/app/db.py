@@ -35,6 +35,17 @@ MIGRATIONS = [
     """
     ALTER TABLE wines ADD COLUMN guide TEXT;
     """,
+    # out=1: drucket ute. I kön är det en bildanteckning som blir en rad i tastings när vinet läggs in
+    """
+    ALTER TABLE queue ADD COLUMN out INT NOT NULL DEFAULT 0;
+    ALTER TABLE queue ADD COLUMN note TEXT NOT NULL DEFAULT '';
+    ALTER TABLE queue ADD COLUMN place TEXT NOT NULL DEFAULT '';
+    ALTER TABLE queue ADD COLUMN date TEXT;
+    ALTER TABLE queue ADD COLUMN rating INT;
+    ALTER TABLE tastings ADD COLUMN out INT NOT NULL DEFAULT 0;
+    ALTER TABLE tastings ADD COLUMN place TEXT NOT NULL DEFAULT '';
+    ALTER TABLE tastings ADD COLUMN out_photo TEXT;
+    """,
 ]
 
 

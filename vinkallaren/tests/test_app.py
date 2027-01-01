@@ -272,6 +272,80 @@ def test_queue(conf):
         assert api.post("/api/queue", content=b"x").status_code == 415
 
 
+def test_notes(conf):
+    answers = [FOUND, label.LabelError("nej"), FOUND, FOUND]
+
+    def read(*_):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    with TestClient(main.create_app(conf, allowed=(), read_label=read)) as api:
+        def note(**extra):
+            photo = api.post("/api/photo", content=JPEG).json()["photo"]
+            r = api.post("/api/notes", json={"photo": photo, "note": "Lamm"} | extra)
+            assert r.status_code == 201
+            return r.json()
+
+        a = note(rating=5, place="Krogen", date="2026-12-01")
+        b = note()
+        rows = settle(api)
+        assert [(r["status"], r["out"]) for r in rows] == [("klar", 1), ("fel", 1)]
+        assert (rows[0]["found"], rows[0]["place"]) == (FOUND, "Krogen")
+        assert api.put(f"/api/notes/{b['id']}", json={"note": "Ost"}).json()["date"] == b["date"]
+        assert api.post("/api/notes", json={"photo": "x"}).status_code == 404
+
+        # nytt vin: anteckningen blir historik, utan att en flaska dricks
+        w = api.post(f"/api/wines?queue={a['id']}", json=BAROLO | {"photo": a["photo"]}).json()
+        url = f"/api/wines/{w['id']}"
+        assert w["quantity"] == 2
+        [t] = api.get(url).json()["tastings"]
+        assert (t["out"], t["note"], t["place"], t["date"], t["rating"], t["out_photo"]) == (
+            1, "Lamm", "Krogen", "2026-12-01", 5, a["photo"])
+        assert "2026-12-01;G.D. Vajra;Barolo Albe;2019;5;Lamm;ja;Krogen" in api.get("/api/export/druckit.csv").text
+
+        # vinet finns redan: samma sak
+        assert api.post(f"{url}/add?queue={b['id']}", json={}).json()["quantity"] == 3
+        assert settle(api) == []
+        other = next(t for t in api.get(url).json()["tastings"] if t["note"] == "Ost")
+        assert api.delete(f"/api/tastings/{other['id']}").status_code == 204
+        assert api.get(url).json()["quantity"] == 3
+        assert api.get(f"/api/photo/{b['photo']}").status_code == 404
+
+        # bilden används av både vinet och historiken
+        api.put(url, json=BAROLO)
+        assert api.get(f"/api/photo/{a['photo']}").status_code == 200
+        api.delete(url)
+        assert api.get(f"/api/photo/{a['photo']}").status_code == 404
+
+        c = note()
+        settle(api)
+        assert api.delete(f"/api/queue/{c['id']}").status_code == 204
+        assert api.get(f"/api/photo/{c['photo']}").status_code == 404
+
+
+def test_notes_without_key(tmp_path):
+    with TestClient(main.create_app(settings.Settings(data=tmp_path, api_key=""), allowed=())) as api:
+        photo = api.post("/api/photo", content=JPEG).json()["photo"]
+        assert api.post("/api/notes", json={"photo": photo}).json()["status"] == "klar"
+
+
+def test_migration_from_1_4(tmp_path):
+    path = tmp_path / "vin.db"
+    db.init(path, db.MIGRATIONS[:4])
+    con = sqlite3.connect(path)
+    con.executescript("""INSERT INTO wines(producer,name,type,country,region,grapes,quantity,note)
+        VALUES('A','B','','','','',1,'');
+        INSERT INTO tastings(wine_id,date,rating,note) VALUES(1,'2026-01-01',4,'Gott');
+        INSERT INTO queue(photo,status) VALUES('x.jpg','klar');""")
+    db.init(path)
+    assert con.execute("SELECT date,rating,note,out,place,out_photo FROM tastings").fetchall() == [
+        ("2026-01-01", 4, "Gott", 0, "", None)]
+    assert con.execute("SELECT photo,out,note FROM queue").fetchall() == [("x.jpg", 0, "")]
+    con.close()
+
+
 def test_queue_survives_restart(conf):
     with TestClient(main.create_app(replace(conf, api_key=""), allowed=())) as api:
         item = api.post("/api/queue", content=JPEG).json()
