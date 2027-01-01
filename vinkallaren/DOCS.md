@@ -58,6 +58,11 @@ du kan ändra. Viner som lades in före version 1.1.0 får förslag med **Ny AI-
 
 Skriv en maträtt i sökfältet så visas viner som har den under **Passar till**.
 
+## Lär dig mer om vinet
+Öppna ett vin och tryck på **Lär dig mer om vinet**. AI:n skriver en guide utifrån det du har sparat: producent,
+namn, årgång, typ, ursprung och druvor. Guiden sparas. Ändrar du någon av de uppgifterna tas den bort, så att
+du kan skriva en ny. Den beskriver vad som är typiskt för vinet, inte just din flaska.
+
 ## Ny AI-analys
 Öppna ett vin som har en bild och tryck på **Ny AI-analys**. Formuläret fylls i på nytt från bilden,
 och fält som skiljer sig från dina listas så att du kan behålla det du hade. Inget sparas förrän du

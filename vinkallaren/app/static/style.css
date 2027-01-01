@@ -129,6 +129,13 @@ legend { color: var(--dim); font-size: 14px; padding: 0; margin-bottom: 4px; }
 #rating { display: flex; gap: 8px; }
 #rating button { flex: 1; font-size: 18px; padding: 9px 0; }
 .note { white-space: pre-line; }
+.guide { display: grid; gap: 10px; background: var(--bg); border-radius: 8px; padding: 14px; }
+.guide { scroll-margin-top: 96px; }
+.guide h3 { margin: 0; }
+.guide dl { display: block; }
+.guide dt { margin-top: 10px; color: var(--text); font-weight: 600; }
+.guide dt:first-child { margin-top: 0; }
+.guide .row { margin-top: 0; }
 .past { list-style: none; padding: 0; margin: 0; }
 .past .item { padding: 8px 0; border-top: 1px solid var(--line); }
 #toast { position: fixed; z-index: 3; inset: auto 0 24px; margin: 0 auto; width: max-content; max-width: calc(100vw - 32px); border-radius: 10px; background: var(--text); color: var(--bg); padding: 6px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; }

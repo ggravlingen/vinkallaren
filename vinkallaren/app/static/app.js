@@ -248,6 +248,34 @@ function windowBar(w) {
   return h("div", { className: "window", role: "img", ariaLabel: `Drickfönster ${years(w)}, nu ${now}` }, range, mark);
 }
 
+const GUIDE = { look: "Titta", smell: "Dofta", taste: "Smaka", serve: "Servera", try: "Prova själv" };
+function guideBox(w) {
+  if (!w.guide && !ai) return null;
+  const write = (text) => h("button", { type: "button", onclick: (e) => writeGuide(w, e.currentTarget) }, text);
+  if (!w.guide) return h("div", { className: "row" }, write("Lär dig mer om vinet"));
+  return h("div", { className: "guide" }, h("h3", {}, "Lär känna vinet"), h("p", {}, w.guide.about),
+    h("dl", {}, Object.entries(GUIDE).filter(([k]) => w.guide[k]).flatMap(([k, label]) => [h("dt", {}, label), h("dd", {}, w.guide[k])])),
+    h("p", { className: "sub" }, "Skrivet av AI utifrån druva, ursprung och ålder. Din flaska kan smaka annorlunda."),
+    ai ? h("div", { className: "row" }, write("Skriv en ny guide")) : null);
+}
+async function writeGuide(w, button) {
+  const text = button.textContent;
+  button.disabled = true;
+  button.textContent = "Skriver …";
+  button.classList.add("busy");
+  try {
+    await api(`wines/${w.id}/guide`, "POST");
+    if (!button.isConnected || !$("wine").open) return; // ett annat vin har öppnats
+    await openWine(w.id);
+    $("wine").querySelector(".guide")?.scrollIntoView();
+  } catch (e) {
+    toast(e.message);
+    button.disabled = false;
+    button.textContent = text;
+    button.classList.remove("busy");
+  }
+}
+
 async function openWine(id) {
   let w;
   try { w = await api(`wines/${id}`); } catch (e) { return toast(e.message); }
@@ -263,6 +291,7 @@ async function openWine(id) {
       facts.length ? h("dl", {}, facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null,
       w.food || w.food_why ? h("div", {}, h("h3", {}, "Passar till"), w.food ? h("p", { className: "note" }, w.food) : null,
         w.food_why ? h("p", { className: "note dim" }, w.food_why) : null) : null,
+      guideBox(w),
       w.note ? h("p", { className: "note" }, w.note) : null,
       w.tastings.length ? h("div", {}, h("h3", {}, "Druckit"), h("ul", { className: "past" }, w.tastings.map((t) =>
         h("li", {}, h("button", { type: "button", className: "item", onclick: () => openDrink(w, t) }, h("span", { className: "txt" },
