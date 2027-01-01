@@ -17,7 +17,7 @@ backup: cold
 options:
   bedrock_api_key: ""
   aws_region: eu-north-1
-  model: eu.anthropic.claude-opus-5-5
+  model: eu.anthropic.claude-sonnet-5-5
 schema:
   bedrock_api_key: password?
   aws_region: str

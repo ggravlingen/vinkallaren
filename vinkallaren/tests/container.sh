@@ -7,7 +7,7 @@ clean() { docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm "$name"
 trap 'code=$?; [ $code = 0 ] || docker logs "$name" || true; clean; exit $code' EXIT
 clean
 docker run --rm -i -v "$name:/data" "$1" sh -c 'cat > /data/options.json' <<'JSON'
-{"bedrock_api_key": "", "aws_region": "eu-north-1", "model": "eu.anthropic.claude-opus-5-5"}
+{"bedrock_api_key": "", "aws_region": "eu-north-1", "model": "eu.anthropic.claude-sonnet-5-5"}
 JSON
 
 check() {

@@ -199,7 +199,7 @@ def test_label(conf):
     main.Wine(**got)
     request, body = seen[0], json.loads(seen[0].content)
     assert request.url.host == "bedrock-runtime.eu-north-1.amazonaws.com"
-    assert "eu.anthropic.claude-opus-5-5" in str(request.url)
+    assert "eu.anthropic.claude-sonnet-5-5" in str(request.url)
     assert request.headers["authorization"] == "Bearer hemlig-nyckel"
     assert body["output_config"]["effort"] == "low"
     assert body["output_config"]["format"]["type"] == "json_schema"

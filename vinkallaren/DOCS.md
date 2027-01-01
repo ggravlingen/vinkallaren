@@ -12,8 +12,16 @@ Varje foto ger ett anrop till Bedrock, som AWS debiterar. Antalet tokens syns i 
 Sätt gärna en budgetvarning i AWS.
 
 ## Modell
-`eu.anthropic.claude-opus-5-5` är förvald. Prefixet `eu.` gör att anropet behandlas inom EU.
-Byter du modell måste den klara bilder, strukturerade svar och inställningen `effort`.
+`eu.anthropic.claude-sonnet-5-5` är förvald. Prefixet `eu.` gör att anropet behandlas inom EU.
+Har ditt konto inte den modellen, byt till en annan i inställningarna:
+
+| Modell | Id |
+|---|---|
+| Sonnet 5.5 (förvald) | `eu.anthropic.claude-sonnet-5-5` |
+| Haiku 5.5 (billigare, kan läsa sämre) | `eu.anthropic.claude-haiku-5-5` |
+| Opus 5.5 (dyrare) | `eu.anthropic.claude-opus-5-5` |
+
+Modeller med version 4.6 eller lägre fungerar inte med appen.
 
 ## Drickfönster
 | Visas | Betyder |
