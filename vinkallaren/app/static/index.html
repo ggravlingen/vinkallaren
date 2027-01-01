@@ -20,7 +20,7 @@
 </header>
 <main>
   <section id="home">
-    <p id="summary"></p>
+    <div id="overview" hidden><p id="summary"></p><button type="button" id="stats-open" class="quiet">Statistik</button></div>
     <div id="tools">
       <input type="search" id="q" placeholder="Sök vin, druva eller maträtt" aria-label="Sök vin, druva eller maträtt">
       <div class="row">
@@ -43,6 +43,7 @@
     <p class="empty" id="home-empty" role="status"></p>
   </section>
   <section id="log" hidden>
+    <div id="again-list" hidden></div>
     <ul id="tastings" class="list"></ul>
     <p class="empty" id="log-empty" role="status"></p>
     <p class="export">Spara en kopia: <a href="api/export/viner.csv" download>viner</a>, <a href="api/export/druckit.csv" download>druckit</a> (CSV)</p>
@@ -54,6 +55,7 @@
 </main>
 
 <dialog id="wine" aria-labelledby="wine-title"></dialog>
+<dialog id="stats" aria-labelledby="stats-title"></dialog>
 
 <dialog id="edit" aria-labelledby="edit-title">
   <form id="edit-form" novalidate>

@@ -58,6 +58,15 @@ du kan ändra. Viner som lades in före version 1.1.0 får förslag om etiketten
 
 Skriv en maträtt i sökfältet så visas viner som har den under **Passar till**.
 
+## Köp igen
+Överst i **Druckit** visas viner som har minst 4 i snittbetyg och är slut hemma. Har du en annan årgång av vinet
+hemma visas det inte. **Köp** går till Systembolaget om vinet är köpt där och har ett artikelnummer.
+
+## Statistik
+Tryck på **Statistik** bredvid antalet flaskor. Värdet räknas på vad du har betalat, inte på vad vinet kostar i dag,
+och olika valutor räknas var för sig. Vad du brukar tycka om visas när minst två viner av samma typ, land eller
+druva har betyg. Varje vin räknas en gång, även om du har druckit flera flaskor av det.
+
 ## Om vinet
 Öppna ett vin och tryck på **Om vinet**. AI:n skriver en guide utifrån det du har sparat: producent,
 namn, årgång, typ, ursprung och druvor. Guiden sparas och fälls ut med samma rad. Ändrar du någon av de uppgifterna tas den bort, så att
