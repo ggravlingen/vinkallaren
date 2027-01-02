@@ -301,7 +301,12 @@ def test_queue_same_photo_twice(conf):
         url = f"/api/queue?key={key}"
         first = api.post(url, content=JPEG).json()
         assert first["photo"] == f"{key}.jpg"
-        assert api.post(url, content=JPEG).json()["id"] == first["id"]
+        again = api.post(f"{url}&count=2", content=JPEG).json()
+        assert (first["count"], again["id"], again["count"]) == (1, first["id"], 2)
+        row = f"/api/queue/{first['id']}"
+        assert api.put(row, json={"count": 3}).json()["count"] == 3
+        assert api.put(row, json={"count": 0}).status_code == 422
+        assert api.put("/api/queue/99", json={"count": 1}).status_code == 404
         assert len(settle(api)) == 1
         api.post(f"/api/wines?queue={first['id']}", json=BAROLO | {"photo": first["photo"]})
         assert api.post(url, content=JPEG).json() == {"photo": first["photo"]}
@@ -382,7 +387,7 @@ def test_migration_from_1_4(tmp_path):
         ("2026-01-01", 4, "Gott", 0, "", None)]
     assert con.execute("SELECT purchased,value,value_currency,valued FROM wines").fetchall() == [
         (None, None, "", None)]
-    assert con.execute("SELECT photo,out,note FROM queue").fetchall() == [("x.jpg", 0, "")]
+    assert con.execute("SELECT photo,out,note,count FROM queue").fetchall() == [("x.jpg", 0, "", 1)]
     con.close()
 
 

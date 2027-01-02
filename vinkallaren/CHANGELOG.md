@@ -3,6 +3,8 @@
 ## 1.6.2
 - **Rättat: bilder i kön kunde försvinna när nätet försvann.** Bilderna sparas nu i telefonen innan de skickas, och tas bort därifrån först när Home Assistant har bekräftat dem. De finns kvar om sidan laddas om eller appen stängs
 - Osända bilder skickas av sig själva när nätet är tillbaka och appen är öppen, utan dubbletter
+- **Antal i kön:** ställ in hur många flaskor du har med − och + på varje rad, även innan bilden är skickad. Antalet följer med när du granskar vinet
+- Säkerhetskopiera före uppdateringen om du vill kunna gå tillbaka. Databasen fungerar inte med äldre versioner efteråt
 
 ## 1.6.1
 - **Inköpsdatum** skrivs som åååå-mm-dd, och bindestrecken sätts in av sig själva. Klistrar du in en länk eller text med ett datum, till exempel från CellarTracker, plockas datumet ut

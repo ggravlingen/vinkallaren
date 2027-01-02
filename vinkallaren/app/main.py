@@ -107,6 +107,10 @@ class Note(Tasting):
     photo: str
 
 
+class Count(Input):
+    count: int = Field(ge=1, le=999)
+
+
 class PhotoRef(Input):
     photo: str
 
@@ -415,20 +419,29 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
             return [queued(r) for r in con.execute("SELECT * FROM queue ORDER BY id")]
 
     @app.post("/api/queue", status_code=201)
-    async def enqueue(request: Request, key: str | None = Query(None, pattern="^[0-9a-f]{32}$")):
+    async def enqueue(request: Request, key: str | None = Query(None, pattern="^[0-9a-f]{32}$"),
+                      count: int = Query(1, ge=1, le=999)):
         """Med key kan telefonen skicka samma bild igen utan att den hamnar dubbelt."""
         name = await store(request, f"{key}.jpg" if key else "")
         with transaction() as con:
             row = con.execute("SELECT * FROM queue WHERE photo=?", (name,)).fetchone()
             if row:
-                return queued(row)
+                con.execute("UPDATE queue SET count=? WHERE id=?", (count, row["id"]))
+                return queued(find(con, "queue", row["id"]))
             if con.execute("SELECT 1 FROM wines WHERE photo=?", (name,)).fetchone():
                 return {"photo": name}  # redan granskad och sparad som vin
-            cur = con.execute("INSERT INTO queue(photo,status) VALUES(?,?)",
-                              (name, "väntar" if settings.api_key else "klar"))
+            cur = con.execute("INSERT INTO queue(photo,status,count) VALUES(?,?,?)",
+                              (name, "väntar" if settings.api_key else "klar", count))
             row = queued(find(con, "queue", cur.lastrowid))
         start_reading()
         return row
+
+    @app.put("/api/queue/{qid}")
+    def set_count(qid: int, body: Count):
+        with transaction() as con:
+            find(con, "queue", qid)
+            con.execute("UPDATE queue SET count=? WHERE id=?", (body.count, qid))
+            return queued(find(con, "queue", qid))
 
     @app.post("/api/notes", status_code=201)
     def create_note(body: Note):

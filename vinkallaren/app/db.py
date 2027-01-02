@@ -53,6 +53,9 @@ MIGRATIONS = [
     ALTER TABLE wines ADD COLUMN value_currency TEXT NOT NULL DEFAULT '';
     ALTER TABLE wines ADD COLUMN valued TEXT;
     """,
+    """
+    ALTER TABLE queue ADD COLUMN count INT NOT NULL DEFAULT 1;
+    """,
 ]
 
 

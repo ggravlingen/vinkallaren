@@ -307,11 +307,15 @@ function showQueue() {
     : left ? `Skickar bilder, ${left} kvar. De är sparade i telefonen tills de har kommit fram.`
     : failed ? `${photos(failed)} kunde inte skickas.`
     : "Tryck på ett vin för att granska och spara det, eller på bilden för att se den större.";
-  const state = JSON.stringify([queue, sending.map((s) => [s.url, s.error, s.wait, s.ready, s.saved])]);
+  const state = JSON.stringify([queue, sending.map((s) => [s.url, s.error, s.wait, s.ready, s.saved, s.count])]);
   if (state === queueShown) return; // rör inte listan i onödan, då behåller knapparna fokus
   queueShown = state;
   const side = (...buttons) => h("div", { className: "side" }, buttons);
   const button = (text, onclick, className = "") => h("button", { type: "button", className, onclick }, text);
+  const counter = (x, name, set) => h("div", { className: "counter", role: "group", ariaLabel: `Antal flaskor, ${name}` },
+    h("button", { type: "button", ariaLabel: "En flaska mindre", disabled: x.count <= 1, onclick: () => set(x, x.count - 1) }, "−"),
+    h("span", {}, `${x.count} st`),
+    h("button", { type: "button", ariaLabel: "En flaska till", disabled: x.count >= 999, onclick: () => set(x, x.count + 1) }, "+"));
   $("queued").replaceChildren(
     ...queue.map((q) => h("li", {},
       h("button", { type: "button", className: "thumb", ariaLabel: `Öppna bilden${q.found ? ` av ${full(q.found)}` : ""}`, onclick: () => openViewer(`api/photo/${q.photo}`) },
@@ -321,19 +325,37 @@ function showQueue() {
           h("span", { className: "title" }, q.found ? full(q.found) : "Nytt vin"),
           h("span", { className: `sub${q.status === "läser" ? " busy" : ""}` }, q.found || q.status !== "klar" ? QUEUE[q.status] : "Fyll i uppgifterna själv"),
           q.error ? h("span", { className: "sub" }, q.error) : null)),
-      side(q.status === "fel" && ai ? button("Läs igen", () => api(`queue/${q.id}/retry`, "POST").then(loadQueue).catch((e) => toast(e.message))) : null,
+      side(counter(q, q.found ? full(q.found) : "nytt vin", countQueued), q.status === "fel" && ai ? button("Läs igen", () => api(`queue/${q.id}/retry`, "POST").then(loadQueue).catch((e) => toast(e.message))) : null,
         button("Ta bort", () => removeQueued(q), "danger")))),
     ...sending.map((s, i) => h("li", {},
       h("div", { className: "item" }, h("img", { className: "pic", src: s.url, alt: "" }),
         h("span", { className: "txt" }, h("span", { className: "title" }, s.name || `Bild ${i + 1}`),
           h("span", { className: "sub" }, s.error || (!s.ready ? "Sparas i telefonen …" : !s.saved ? "Inte sparad i telefonen"
             : s.wait ? "Sparad i telefonen, skickas när nätet är tillbaka" : "Sparad i telefonen, väntar på att skickas")))),
-      s.error || s.wait ? side(s.error ? button("Försök igen", () => { s.error = ""; sendPhotos(); }) : null,
-        button("Ta bort", () => {
+      side(s.error ? null : counter(s, s.name || `bild ${i + 1}`, countUnsent), s.error ? button("Försök igen", () => { s.error = ""; sendPhotos(); }) : null,
+        !s.error && !s.wait ? null : button("Ta bort", () => {
           if (!confirm("Ta bort bilden? Den är inte skickad och går inte att få tillbaka.")) return;
           drop(s);
           showQueue();
-        }, "danger")) : null)));
+        }, "danger")))));
+}
+// Antalet syns direkt. Ändringarna sparas i tur och ordning, så att den sista alltid gäller
+let counting = Promise.resolve();
+function countQueued(q, count) {
+  q.count = count;
+  const run = ++queueRun; // ett svar som är på väg har det gamla antalet
+  showQueue();
+  counting = counting.then(() => api(`queue/${q.id}`, "PUT", { count })).catch((e) => toast(`Antalet sparades inte. ${e.message}`))
+    .then(() => (run === queueRun ? loadQueue().catch(() => {}) : null));
+}
+function countUnsent(s, count) {
+  s.count = count;
+  showQueue();
+  counting = counting.then(async () => {
+    const photo = await outbox.get(s.key);
+    if (photo && !s.gone) await outbox.put({ ...photo, count: s.count });
+    if (s.gone) await outbox.remove(s.key);
+  }).catch((e) => console.error("Antalet kunde inte sparas i telefonen", e));
 }
 
 // Osända bilder sparas i telefonen (IndexedDB) och tas bort först när servern har bekräftat dem.
@@ -362,7 +384,7 @@ const outbox = {
 const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 function unsent(key, file, name, more = {}) {
-  return { key, file, name, url: URL.createObjectURL(file), error: "", wait: false, ready: false, saved: false, ...more };
+  return { key, file, name, url: URL.createObjectURL(file), error: "", wait: false, ready: false, saved: false, count: 1, ...more };
 }
 function drop(s) {
   s.gone = true;
@@ -378,7 +400,7 @@ async function addPhotos(files) {
   showQueue();
   for (const [i, s] of added.entries()) {
     try {
-      await outbox.put({ key: s.key, name: s.name, time: time + i, type: s.file.type, data: await s.file.arrayBuffer() });
+      await outbox.put({ key: s.key, name: s.name, time: time + i, type: s.file.type, data: await s.file.arrayBuffer(), count: s.count });
       s.saved = true;
       if (s.gone) await outbox.remove(s.key); // togs bort medan den sparades
     } catch (e) {
@@ -395,7 +417,7 @@ async function restorePhotos() {
   for (const key of await outbox.keys()) {
     const photo = await outbox.get(key);
     if (photo && !sending.some((s) => s.key === key))
-      found.push({ time: photo.time, item: unsent(key, new Blob([photo.data], { type: photo.type }), photo.name, { ready: true, saved: true }) });
+      found.push({ time: photo.time, item: unsent(key, new Blob([photo.data], { type: photo.type }), photo.name, { ready: true, saved: true, count: photo.count ?? 1 }) });
   }
   sending.unshift(...found.sort((a, b) => a.time - b.time).map((f) => f.item));
   await sendPhotos();
@@ -407,8 +429,9 @@ async function sendPhotos() {
   for (let s; (s = sending.find((x) => x.ready && !x.error && !x.wait));) {
     try {
       // Nyckeln gör att samma bild aldrig hamnar två gånger i kön, även om svaret försvann på vägen
-      const done = await api(`queue?key=${s.key}`, "POST", await shrink(s.file), 90000);
+      const done = await api(`queue?key=${s.key}&count=${s.count}`, "POST", await shrink(s.file), 90000);
       if (done?.photo !== `${s.key}.jpg`) throw temporary(new Error("Oväntat svar")); // t.ex. en inloggningssida
+      if (done.id && done.count !== s.count) await api(`queue/${done.id}`, "PUT", { count: s.count }); // ändrades under tiden
       drop(s);
       await loadQueue().catch(() => {});
     } catch (e) {
@@ -572,7 +595,7 @@ function openEdit(w, queued = null) {
   const valued = wines.filter((x) => x.value_currency).map((x) => x.value_currency);
   for (const field of [form.elements.currency, form.elements.value_currency])
     options(field, "Välj", [...new Set([...CURRENCIES, ...used, ...valued])].map((c) => [c, c]));
-  fill({ quantity: 1, drink_estimated: false, ...(w ?? queued?.found), currency: w?.currency || used[0] || "SEK", value_currency: w?.value_currency || valued[0] || "SEK" });
+  fill({ quantity: queued?.count ?? 1, drink_estimated: false, ...(w ?? queued?.found), currency: w?.currency || used[0] || "SEK", value_currency: w?.value_currency || valued[0] || "SEK" });
   for (const k of ["price", "value"]) if (w?.[k]) form.elements[k].value = `${w[k]}`.replace(".", ",");
   $("changes").hidden = true;
   showPhoto(w?.photo ?? (queued?.out ? null : queued?.photo) ?? null, w?.framed);
