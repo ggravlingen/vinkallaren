@@ -15,21 +15,27 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
-async function api(path, method = "GET", body) {
+// temporary: felet beror på nätet, inloggningen eller servern, så samma sak kan lyckas senare
+const temporary = (error) => Object.assign(error, { temporary: true });
+async function api(path, method = "GET", body, timeout = 0) {
   let res;
+  const stop = new AbortController();
+  const timer = timeout && setTimeout(() => stop.abort(), timeout);
   try {
     res = await fetch(`api/${path}`, {
+      signal: stop.signal,
       method, body: body instanceof Blob ? body : body && JSON.stringify(body),
       headers: body && !(body instanceof Blob) ? { "Content-Type": "application/json" } : {},
     });
-  } catch { throw new Error("Ingen kontakt med appen. Försök igen."); }
+  } catch { clearTimeout(timer); throw temporary(Object.assign(new Error("Ingen kontakt med appen. Försök igen."), { offline: true })); }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
+  clearTimeout(timer);
   if (res.ok) return data;
   const detail = data?.detail;
   const text = Array.isArray(detail)
     ? (detail[0].msg.startsWith("Value error, ") ? detail[0].msg.slice(13) : `Kontrollera fältet ${FIELDS[detail[0].loc.at(-1)] ?? ""}`.trim())
     : detail ?? `Något gick fel (${res.status})`;
-  throw Object.assign(new Error(text), { match: data?.match });
+  throw Object.assign(new Error(text), { match: data?.match, temporary: ![400, 409, 413, 415, 422].includes(res.status) });
 }
 const FIELDS = { vintage: "Årgång", quantity: "Antal flaskor", drink_from: "Drick från år", drink_to: "Drick till år", date: "Datum", price: "Pris per flaska", currency: "Valuta", purchased: "Inköpsdatum", value: "Marknadsvärde", value_currency: "Valuta" };
 
@@ -291,11 +297,17 @@ function showQueue() {
   $("queue-tab").hidden = !count;
   $("queue-tab").textContent = `Kö ${count}`;
   if (!count && !$("queue").hidden) view("home").catch((e) => toast(e.message));
-  const failed = sending.filter((s) => s.error).length, left = sending.length - failed;
-  $("queue-info").textContent = left ? `Skickar bilder, ${left} kvar. Håll sidan öppen tills alla är skickade.`
-    : failed ? `${failed} ${failed === 1 ? "bild" : "bilder"} kunde inte skickas. Håll sidan öppen och försök igen.`
+  const failed = sending.filter((s) => s.error).length, waiting = sending.filter((s) => s.wait).length, left = sending.length - failed;
+  const exposed = sending.filter((s) => s.ready && !s.saved && !s.error).length;
+  const photos = (n) => `${n} ${n === 1 ? "bild" : "bilder"}`;
+  $("queue-info").className = exposed ? "error" : "";
+  $("queue-info").textContent = exposed ? `${photos(exposed)} kunde inte sparas i telefonen. Håll sidan öppen tills allt är skickat.`
+    : sending.some((s) => !s.ready) ? "Sparar bilderna i telefonen. Håll sidan öppen ett ögonblick."
+    : waiting ? `Ingen kontakt med Home Assistant. ${photos(left)} ligger sparade i telefonen och skickas när nätet är tillbaka.`
+    : left ? `Skickar bilder, ${left} kvar. De är sparade i telefonen tills de har kommit fram.`
+    : failed ? `${photos(failed)} kunde inte skickas.`
     : "Tryck på ett vin för att granska och spara det, eller på bilden för att se den större.";
-  const state = JSON.stringify([queue, sending.map((s) => [s.url, s.error])]);
+  const state = JSON.stringify([queue, sending.map((s) => [s.url, s.error, s.wait, s.ready, s.saved])]);
   if (state === queueShown) return; // rör inte listan i onödan, då behåller knapparna fokus
   queueShown = state;
   const side = (...buttons) => h("div", { className: "side" }, buttons);
@@ -313,28 +325,104 @@ function showQueue() {
         button("Ta bort", () => removeQueued(q), "danger")))),
     ...sending.map((s, i) => h("li", {},
       h("div", { className: "item" }, h("img", { className: "pic", src: s.url, alt: "" }),
-        h("span", { className: "txt" }, h("span", { className: "title" }, s.file.name || `Bild ${i + 1}`),
-          h("span", { className: "sub" }, s.error || "Väntar på att skickas"))),
-      s.error ? side(button("Försök igen", () => { s.error = ""; sendPhotos(); }),
-        button("Ta bort", () => { drop(s); showQueue(); }, "danger")) : null)));
+        h("span", { className: "txt" }, h("span", { className: "title" }, s.name || `Bild ${i + 1}`),
+          h("span", { className: "sub" }, s.error || (!s.ready ? "Sparas i telefonen …" : !s.saved ? "Inte sparad i telefonen"
+            : s.wait ? "Sparad i telefonen, skickas när nätet är tillbaka" : "Sparad i telefonen, väntar på att skickas")))),
+      s.error || s.wait ? side(s.error ? button("Försök igen", () => { s.error = ""; sendPhotos(); }) : null,
+        button("Ta bort", () => {
+          if (!confirm("Ta bort bilden? Den är inte skickad och går inte att få tillbaka.")) return;
+          drop(s);
+          showQueue();
+        }, "danger")) : null)));
+}
+
+// Osända bilder sparas i telefonen (IndexedDB) och tas bort först när servern har bekräftat dem.
+// Sidan kan laddas om när som helst, till exempel när Home Assistants app tappar nätet.
+const outbox = {
+  async run(mode, work) {
+    const db = await new Promise((done, fail) => {
+      const open = indexedDB.open("vinkallaren", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("photos", { keyPath: "key" });
+      open.onsuccess = () => done(open.result);
+      open.onerror = open.onblocked = () => fail(open.error ?? new Error("Lagringen är upptagen"));
+    });
+    try {
+      return await new Promise((done, fail) => {
+        const tx = db.transaction("photos", mode, { durability: "strict" }), request = work(tx.objectStore("photos"));
+        tx.oncomplete = () => done(request.result); // först nu är det säkert sparat
+        tx.onerror = tx.onabort = () => fail(tx.error ?? new Error("Gick inte att spara"));
+      });
+    } finally { db.close(); }
+  },
+  put: (photo) => outbox.run("readwrite", (store) => store.put(photo)),
+  get: (key) => outbox.run("readonly", (store) => store.get(key)),
+  keys: () => outbox.run("readonly", (store) => store.getAllKeys()),
+  remove: (key) => outbox.run("readwrite", (store) => store.delete(key)),
+};
+const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+function unsent(key, file, name, more = {}) {
+  return { key, file, name, url: URL.createObjectURL(file), error: "", wait: false, ready: false, saved: false, ...more };
 }
 function drop(s) {
+  s.gone = true;
   sending = sending.filter((x) => x !== s);
   URL.revokeObjectURL(s.url);
+  outbox.remove(s.key).catch(() => {});
+}
+// Originalen sparas innan något annat görs med dem, det går fort. Förminskning och sändning kommer efter
+async function addPhotos(files) {
+  const added = files.map((file) => unsent(newKey(), file, file.name));
+  const time = Date.now();
+  sending.push(...added);
+  showQueue();
+  for (const [i, s] of added.entries()) {
+    try {
+      await outbox.put({ key: s.key, name: s.name, time: time + i, type: s.file.type, data: await s.file.arrayBuffer() });
+      s.saved = true;
+      if (s.gone) await outbox.remove(s.key); // togs bort medan den sparades
+    } catch (e) {
+      console.error("Bilden kunde inte sparas i telefonen", e);
+      toast("Telefonen kunde inte spara bilden. Håll sidan öppen tills den är skickad.");
+    }
+    s.ready = true;
+    showQueue();
+  }
+  await sendPhotos();
+}
+async function restorePhotos() {
+  const found = [];
+  for (const key of await outbox.keys()) {
+    const photo = await outbox.get(key);
+    if (photo && !sending.some((s) => s.key === key))
+      found.push({ time: photo.time, item: unsent(key, new Blob([photo.data], { type: photo.type }), photo.name, { ready: true, saved: true }) });
+  }
+  sending.unshift(...found.sort((a, b) => a.time - b.time).map((f) => f.item));
+  await sendPhotos();
 }
 async function sendPhotos() {
   showQueue();
   if (isSending) return;
   isSending = true;
-  for (let s; (s = sending.find((x) => !x.error));) {
+  for (let s; (s = sending.find((x) => x.ready && !x.error && !x.wait));) {
     try {
-      await api("queue", "POST", await shrink(s.file));
+      // Nyckeln gör att samma bild aldrig hamnar två gånger i kön, även om svaret försvann på vägen
+      const done = await api(`queue?key=${s.key}`, "POST", await shrink(s.file), 90000);
+      if (done?.photo !== `${s.key}.jpg`) throw temporary(new Error("Oväntat svar")); // t.ex. en inloggningssida
       drop(s);
       await loadQueue().catch(() => {});
-    } catch (e) { s.error = e.message; }
+    } catch (e) {
+      if (!e.temporary) s.error = e.message;
+      else for (const x of e.offline ? sending : [s]) x.wait = true; // utan nät är det ingen idé att prova resten
+    }
     showQueue();
   }
   isSending = false;
+}
+function retrySending() {
+  if (!sending.some((s) => s.wait)) return;
+  for (const s of sending) s.wait = false;
+  sendPhotos();
 }
 async function removeQueued(q) {
   if (!confirm(`Ta bort ${q.found ? `bilden av ${full(q.found)}` : "bilden"} ur kön? Det går inte att ångra.`)) return;
@@ -808,11 +896,11 @@ function duplicate(w) {
 
 form.onsubmit = (e) => { e.preventDefault(); save(); };
 for (const input of document.querySelectorAll("#many input, #add-queue input")) input.onchange = (e) => {
-  sending.push(...[...e.target.files].map((file) => ({ file, url: URL.createObjectURL(file), error: "" })));
+  const files = [...e.target.files];
   e.target.value = "";
-  if (!sending.length) return;
+  if (!files.length) return;
   $("edit").close();
-  sendPhotos();
+  addPhotos(files);
   if ($("queue").hidden) return view("queue").catch((err) => toast(err.message));
   $("queued").lastElementChild.scrollIntoView({ block: "nearest" }); // de nya ligger sist
 };
@@ -1000,7 +1088,11 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   repaintSoon();
   refresh().catch(() => {});
+  retrySending();
 });
+window.addEventListener("online", retrySending);
+setInterval(retrySending, 15000);
 
 api("config").then((c) => { ai = c.ai; queueShown = ""; showQueue(); }).catch(() => {});
+restorePhotos().catch((e) => console.error("Osända bilder kunde inte läsas", e));
 view("home").catch((e) => { $("home-empty").textContent = e.message; }).finally(repaint);

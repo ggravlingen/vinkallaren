@@ -295,6 +295,21 @@ def test_queue(conf):
         assert api.post("/api/queue", content=b"x").status_code == 415
 
 
+def test_queue_same_photo_twice(conf):
+    key = "a" * 32
+    with TestClient(main.create_app(conf, allowed=(), read_label=lambda *_: FOUND)) as api:
+        url = f"/api/queue?key={key}"
+        first = api.post(url, content=JPEG).json()
+        assert first["photo"] == f"{key}.jpg"
+        assert api.post(url, content=JPEG).json()["id"] == first["id"]
+        assert len(settle(api)) == 1
+        api.post(f"/api/wines?queue={first['id']}", json=BAROLO | {"photo": first["photo"]})
+        assert api.post(url, content=JPEG).json() == {"photo": first["photo"]}
+        assert settle(api) == []
+        assert api.post("/api/queue?key=../x", content=JPEG).status_code == 422
+        assert [p.name for p in (conf.data / "photos").iterdir()] == [first["photo"]]
+
+
 def test_notes(conf):
     answers = [FOUND, label.LabelError("nej"), FOUND, FOUND]
 

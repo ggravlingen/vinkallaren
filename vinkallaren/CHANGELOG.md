@@ -1,5 +1,9 @@
 # Ändringar
 
+## 1.6.2
+- **Rättat: bilder i kön kunde försvinna när nätet försvann.** Bilderna sparas nu i telefonen innan de skickas, och tas bort därifrån först när Home Assistant har bekräftat dem. De finns kvar om sidan laddas om eller appen stängs
+- Osända bilder skickas av sig själva när nätet är tillbaka och appen är öppen, utan dubbletter
+
 ## 1.6.1
 - **Inköpsdatum** skrivs som åååå-mm-dd, och bindestrecken sätts in av sig själva. Klistrar du in en länk eller text med ett datum, till exempel från CellarTracker, plockas datumet ut
 
