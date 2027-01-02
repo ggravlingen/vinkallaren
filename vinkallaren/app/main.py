@@ -3,6 +3,7 @@ import datetime as dt
 import hashlib
 import io
 import json
+import os
 import re
 import threading
 import time
@@ -11,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -104,6 +105,10 @@ class Tasting(Input):
 
 class Note(Tasting):
     photo: str
+
+
+class Count(Input):
+    count: int = Field(ge=1, le=999)
 
 
 class PhotoRef(Input):
@@ -383,7 +388,7 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
                 con.execute("UPDATE wines SET quantity=quantity+1 WHERE id=?", (row["wine_id"],))
         unlink([row["out_photo"]])
 
-    async def store(request: Request) -> str:
+    async def store(request: Request, name: str = "") -> str:
         data = bytearray()
         async for chunk in request.stream():
             data += chunk
@@ -391,8 +396,14 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
                 raise HTTPException(413, "Bilden är för stor")
         if not data.startswith(b"\xff\xd8\xff"):
             raise HTTPException(415, "Bilden måste vara en JPEG")
-        name = f"{uuid.uuid4().hex}.jpg"
-        (photos / name).write_bytes(data)
+        name = name or f"{uuid.uuid4().hex}.jpg"
+        # Telefonen slänger sin kopia när svaret kommer, så bilden ska vara helt skriven innan dess
+        part = photos / f"{uuid.uuid4().hex}.part"
+        with part.open("wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        part.replace(photos / name)
         return name
 
     @app.post("/api/photo", status_code=201)
@@ -408,14 +419,29 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
             return [queued(r) for r in con.execute("SELECT * FROM queue ORDER BY id")]
 
     @app.post("/api/queue", status_code=201)
-    async def enqueue(request: Request):
-        name = await store(request)
+    async def enqueue(request: Request, key: str | None = Query(None, pattern="^[0-9a-f]{32}$"),
+                      count: int = Query(1, ge=1, le=999)):
+        """Med key kan telefonen skicka samma bild igen utan att den hamnar dubbelt."""
+        name = await store(request, f"{key}.jpg" if key else "")
         with transaction() as con:
-            cur = con.execute("INSERT INTO queue(photo,status) VALUES(?,?)",
-                              (name, "väntar" if settings.api_key else "klar"))
+            row = con.execute("SELECT * FROM queue WHERE photo=?", (name,)).fetchone()
+            if row:
+                con.execute("UPDATE queue SET count=? WHERE id=?", (count, row["id"]))
+                return queued(find(con, "queue", row["id"]))
+            if con.execute("SELECT 1 FROM wines WHERE photo=?", (name,)).fetchone():
+                return {"photo": name}  # redan granskad och sparad som vin
+            cur = con.execute("INSERT INTO queue(photo,status,count) VALUES(?,?,?)",
+                              (name, "väntar" if settings.api_key else "klar", count))
             row = queued(find(con, "queue", cur.lastrowid))
         start_reading()
         return row
+
+    @app.put("/api/queue/{qid}")
+    def set_count(qid: int, body: Count):
+        with transaction() as con:
+            find(con, "queue", qid)
+            con.execute("UPDATE queue SET count=? WHERE id=?", (body.count, qid))
+            return queued(find(con, "queue", qid))
 
     @app.post("/api/notes", status_code=201)
     def create_note(body: Note):

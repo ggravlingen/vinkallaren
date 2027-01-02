@@ -38,11 +38,17 @@ Läser modellen fel ofta, prova en annan. Kontrollera alltid årgång och drickf
 Fota med telefonens vanliga kamera, en bild per vin. Det fungerar utan internet.
 
 1. Tryck på **Lägg till** och sedan **Flera bilder till kön** när du är uppkopplad, och välj bilderna.
-2. Håll sidan öppen tills alla är skickade. Därefter läser appen etiketterna på egen hand.
-3. Öppna fliken **Kö**, tryck på en bild, kontrollera uppgifterna och spara.
+2. Bilderna sparas i telefonen och skickas till Home Assistant. Därefter läser appen etiketterna på egen hand.
+3. Har du flera flaskor av samma vin ställer du in antalet med **−** och **+** på raden. Det går även utan nät.
+4. Öppna fliken **Kö**, tryck på en bild, kontrollera uppgifterna och spara.
 
 Står du redan i **Kö** lägger **Lägg till** nya bilder direkt i kön. Tryck på en bild för att öppna den i
 helskärm, och nyp eller dubbeltryck för att zooma.
+
+Försvinner nätet ligger bilderna kvar i telefonen, även om appen stängs, och skickas när du öppnar den med nät
+igen. De ligger kvar under den adress du använde: har appen en adress hemma och en annan ute syns de först när
+den är tillbaka på samma adress. Är täckningen dålig är telefonens vanliga kamera säkrast, för då finns bilderna
+även i Bilder.
 
 Inget blir ett vin förrän du har sparat det. Bilden försvinner ur kön när vinet är sparat.
 
