@@ -1,5 +1,10 @@
 # Ändringar
 
+## 1.6.0
+- Nya fält: **Inköpsdatum** och **Marknadsvärde** per flaska, med en länk som söker upp vinet på Wine-Searcher
+- **Statistik** visar inköpsvärde, marknadsvärde och skillnaden sedan köpet för hela källaren
+- Säkerhetskopiera före uppdateringen om du vill kunna gå tillbaka. Databasen fungerar inte med äldre versioner efteråt
+
 ## 1.5.1
 - **Lägg till** fyller på kön direkt när du står i **Kö**, med kameran eller flera bilder på en gång
 - Tryck på en bild för att öppna den i helskärm, nyp eller dubbeltryck för att zooma. Det fungerar i kön, på vinets sida, i formuläret och i **Drack ute**

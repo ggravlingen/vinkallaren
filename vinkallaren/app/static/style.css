@@ -116,7 +116,8 @@ dialog::backdrop { background: rgb(0 0 0 / .55); }
 .foot .primary { flex: 1; }
 .body label:not(.button) { color: var(--dim); font-size: 14px; display: grid; gap: 4px; }
 .body label > :is(input, select, textarea) { font-size: 16px; color: var(--text); }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#find-price { justify-self: start; margin-top: -4px; padding: 6px 0; font-size: 15px; }
+.pair { align-items: end; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .body label.check { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: -8px; }
 .check input { width: 20px; height: 20px; min-height: 0; accent-color: var(--accent); }
 .button input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; }
@@ -142,6 +143,7 @@ dl.numbers { grid-template-columns: 1fr auto; }
 .numbers dt { color: var(--text); }
 .numbers dd { text-align: right; font-variant-numeric: tabular-nums; }
 .numbers + .sub { margin-top: 6px; }
+.when { color: var(--dim); white-space: nowrap; }
 .window { position: relative; height: 10px; border-radius: 5px; background: var(--line); margin: 10px 0 6px; }
 .window i { position: absolute; top: 0; bottom: 0; border-radius: 5px; background: var(--ok); }
 .window b { position: absolute; top: -5px; bottom: -5px; width: 3px; margin-left: -1px; background: var(--text); border-radius: 2px; }

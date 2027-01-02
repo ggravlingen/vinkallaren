@@ -99,8 +99,14 @@
         <label>Pris per flaska<input name="price" inputmode="decimal" maxlength="12" autocomplete="off"></label>
         <label>Valuta<select name="currency"></select></label>
       </div>
+      <label>Inköpsdatum<input type="date" name="purchased"></label>
       <label>Köpt hos<input name="store" maxlength="200" autocomplete="off" list="stores"></label>
       <label>Butikens artikelnummer<input name="store_ref" maxlength="100" autocomplete="off"></label>
+      <div class="pair">
+        <label>Marknadsvärde<input name="value" inputmode="decimal" maxlength="12" autocomplete="off"></label>
+        <label>Valuta<select name="value_currency"></select></label>
+      </div>
+      <a id="find-price" href="https://www.wine-searcher.com/" target="_blank" rel="noopener noreferrer">Sök pris på Wine-Searcher</a>
       <label>Anteckning<textarea name="note" rows="3" maxlength="5000"></textarea></label>
       <div id="duplicate" class="notice" role="alert" hidden></div>
       <p class="error" id="edit-error" role="alert"></p>
