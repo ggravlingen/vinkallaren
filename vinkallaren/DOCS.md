@@ -40,7 +40,7 @@ Fota med telefonens vanliga kamera, en bild per vin. Det fungerar utan internet.
 1. Tryck på **Lägg till** och sedan **Flera bilder till kön** när du är uppkopplad, och välj bilderna.
 2. Bilderna sparas i telefonen och skickas till Home Assistant. Därefter läser appen etiketterna på egen hand.
 3. Har du flera flaskor av samma vin ställer du in antalet med **−** och **+** på raden. Det går även utan nät.
-4. Öppna fliken **Kö**, tryck på en bild, kontrollera uppgifterna och spara.
+4. Öppna kön på **Start**, tryck på en bild, kontrollera uppgifterna och spara.
 
 Står du redan i **Kö** lägger **Lägg till** nya bilder direkt i kön. Tryck på en bild för att öppna den i
 helskärm, och nyp eller dubbeltryck för att zooma.
@@ -67,6 +67,14 @@ du kan ändra. Viner som lades in före version 1.1.0 får förslag om etiketten
 
 Skriv en maträtt i sökfältet så visas viner som har den under **Passar till**.
 
+## Start
+Sök på det du ska äta, ett vin eller en druva. Under sökfältet ligger det som väntar på dig: bilder i kön och
+anteckningar som inte är klara eller skickade.
+
+**Vad ska jag äta?** föreslår en rätt till ett vin som har passerat sitt drickfönster eller bör drickas i år. Finns
+inget sådant gäller förslaget ett vin som är bra att dricka nu. Rätterna kommer från **Passar till** på vinet, så viner
+utan det är inte med. Förslaget är detsamma hela dagen. Tryck på **Annat förslag** för fler.
+
 ## Drack ute
 Tryck på **Drack ute** i **Druckit** eller i **Lägg till**, ta en bild och skriv vad du drack vinet till. Betyg och
 plats är frivilligt. Appen läser etiketten på egen hand och anteckningen hamnar under **Vill köpa**.
@@ -83,7 +91,7 @@ vinets sida. Antalet flaskor påverkas inte av det du dricker ute.
 hemma visas det inte. **Köp** går till Systembolaget om vinet är köpt där och har ett artikelnummer.
 
 ## Statistik
-Tryck på **Statistik** bredvid antalet flaskor. Inköpsvärde och marknadsvärde räknas på flaskorna du har hemma,
+Tryck på **Statistik** vid **Källaren** på **Start**. Inköpsvärde och marknadsvärde räknas på flaskorna du har hemma,
 och olika valutor räknas var för sig. **Sedan köpet** jämför bara viner som har båda beloppen i samma valuta. Vad du brukar tycka om visas när minst två viner av samma typ, land eller
 druva har betyg. Varje vin räknas en gång, även om du har druckit flera flaskor av det.
 

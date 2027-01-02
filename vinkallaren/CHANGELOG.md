@@ -1,5 +1,10 @@
 # Ändringar
 
+## 1.7.0
+- **Ny startsida** med sökning på mat eller vin, det som väntar på dig, viner att dricka snart och en översikt av källaren. Listan har fått en egen flik, **Viner**
+- **Vad ska jag äta?** föreslår en maträtt till det vin som är mest bråttom att dricka. Ett nytt förslag varje dag, och fler med **Annat förslag**
+- Kön öppnas från startsidan. Siffran på **Start** visar hur många bilder som ligger i den
+
 ## 1.6.3
 - **Drack ute** har samma skydd som kön. Bilden och texten sparas i telefonen medan du skriver, och finns kvar om nätet försvinner eller sidan laddas om
 - **Spara** fungerar utan nät. Anteckningen ligger under **Vill köpa** och skickas av sig själv när nätet är tillbaka, utan dubbletter
