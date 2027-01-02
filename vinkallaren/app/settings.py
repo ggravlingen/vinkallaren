@@ -13,6 +13,8 @@ class Settings:
     api_key: str = field(default="", repr=False)
     region: str = REGION
     model: str = MODEL
+    text_model: str = ""  # väljs i appen. Tomt betyder samma modell som läser etiketten
+    text_region: str = ""
 
 
 def load(options_file="/data/options.json", data="/data") -> Settings:

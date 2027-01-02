@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, label, main, settings, wine
+from app import db, label, main, settings, texts, wine
 
 JPEG = b"\xff\xd8\xff\xe0 bild"
 BAROLO = {"producer": "G.D. Vajra", "name": "Barolo Albe", "vintage": 2019, "type": "rött",
@@ -574,3 +574,140 @@ def test_settings(tmp_path):
     s = settings.load(f, tmp_path)
     assert (s.api_key, s.region, s.model) == ("k", settings.REGION, settings.MODEL)
     assert " k " not in repr(s) and "api_key" not in repr(s)
+
+
+PAIRS = {"food": [{"dish": "Oxbringa, i gryta.", "why": "Syran möter  fettet."}, {"dish": "tryffelrisotto", "why": "Jordigt."},
+                  {"dish": "Oxbringa i gryta", "why": "Igen."}, {"dish": ""}, "skräp"]}
+GOOD = {"food": "Oxbringa i gryta, tryffelrisotto", "food_why": "Oxbringa i gryta: Syran möter fettet.\nTryffelrisotto: Jordigt."}
+
+
+def test_pairing(conf):
+    conf = replace(conf, text_model="deepseek.v3.2", text_region="eu-west-1")
+    transport, seen = fake(answer="<think>{kanske} ost</think>\n```json\n" + json.dumps(PAIRS) + "\n```")
+    assert label.pairing({"producer": "Vajra", "vintage": None}, conf, transport) == GOOD
+    assert str(seen[0].url) == "https://bedrock-runtime.eu-west-1.amazonaws.com/model/deepseek.v3.2/converse"
+    content = json.loads(seen[0].content)["messages"][0]["content"]
+    assert len(content) == 1 and '{"producer": "Vajra"}' in content[0]["text"]
+    for bad in ({"food": []}, {"food": ["Oxbringa"]}, {}):
+        with pytest.raises(label.LabelError, match="tolka"):
+            label.pairing({}, conf, fake(answer=bad)[0])
+    label.guide({}, conf, (sent := fake(answer=TEXTS))[0])
+    assert "deepseek" in str(sent[1][0].url)
+    with pytest.raises(label.LabelError) as err:
+        label.pairing({}, conf, fake(status=429)[0])
+    assert err.value.temporary
+    with pytest.raises(label.LabelError) as err:
+        label.pairing({}, conf, fake(status=400)[0])
+    assert not err.value.temporary and "bilder" not in str(err.value)
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_label_with_text_model(conf, works):
+    """Bilden går till den ena modellen och texten till den andra, som får svara fel."""
+    urls = []
+
+    def handle(request):
+        urls.append(str(request.url))
+        if "deepseek" in urls[-1] and not works:
+            return httpx.Response(403, json={"message": "nej"})
+        answer = PAIRS if "deepseek" in urls[-1] else ANSWER
+        return httpx.Response(200, json={"output": {"message": {"content": [{"text": json.dumps(answer)}]}}, "stopReason": "end_turn"})
+
+    got = label.read(JPEG, replace(conf, text_model="deepseek.v3.2"), httpx.MockTransport(handle))
+    assert "nova" in urls[0] and "deepseek" in urls[1] and len(urls) == 2
+    assert got["producer"] == "G.D. Vajra"
+    assert got["food"] == (GOOD["food"] if works else "Oxbringa, Tryffelrisotto")
+
+
+def test_label_with_reasons(conf):
+    got = label.read(JPEG, conf, fake(answer=ANSWER | PAIRS)[0])
+    assert {k: got[k] for k in GOOD} == GOOD
+
+
+def test_choose_text_model(conf):
+    seen = []
+
+    def write(about, used):
+        seen.append((about, used.text_model, used.text_region))
+        if used.text_model == "nej":
+            raise label.LabelError("nej")
+        return GOOD
+
+    with TestClient(main.create_app(conf, allowed=(), write_food=write)) as api:
+        url = "/api/text-model"
+        assert api.get(url).json()["model"] == conf.model
+        for bad in ({"model": "global.zai.glm-5.4"}, {"model": "us.amazon.x"}, {"model": "a b"}, {"model": "x/../y"},
+                    {"model": "deepseek.v3.2", "region": "us-east-1"}, {"model": "deepseek.v3.2", "region": "eu-west-2"}):
+            assert api.put(url, json=bad).status_code == 422, bad
+        w = add(api, note="Hemligt", price=100, currency="SEK", store="Butik")
+        got = api.post(url + "/try", json={"wine": w["id"], "model": "deepseek.v3.2", "region": "eu-west-1"})
+        assert got.json() == GOOD
+        assert seen[0][1:] == ("deepseek.v3.2", "eu-west-1") and set(seen[0][0]) == set(main.IDENTITY)
+        assert conf.text_model == "" and api.get(f"/api/wines/{w['id']}").json()["food"] == w["food"]  # inget sparas
+        assert api.post(url + "/try", json={"wine": w["id"], "model": "nej"}).status_code == 502
+        assert api.post(url + "/try", json={"wine": 99, "model": "nej"}).status_code == 404
+        assert api.put(url, json={"model": "deepseek.v3.2"}).json()["model"] == "deepseek.v3.2"
+    with TestClient(main.create_app(again := settings.Settings(data=conf.data, api_key="x"), allowed=())) as api:
+        assert again.text_model == "deepseek.v3.2"
+        api.put(url, json={"model": conf.model})
+        assert again.text_model == ""
+    (conf.data / "text.json").write_text("{trasig")
+    main.create_app(again, allowed=())
+
+
+def rewritten(api):
+    for _ in range(300):
+        state = api.get("/api/text-model").json()["rewrite"]
+        if not state["left"]:
+            return state
+        time.sleep(.01)
+    raise AssertionError(state)
+
+
+def test_rewrite(conf, monkeypatch):
+    monkeypatch.setattr(texts, "WAIT", 0)
+    tries = []
+
+    def food(about, _):
+        tries.append(about["name"])
+        if about["name"] == "Upptagen" and tries.count("Upptagen") == 1:
+            err = label.LabelError("vänta")
+            err.temporary = True
+            raise err
+        if about["name"] in ("Fel", "Trasig"):
+            raise label.LabelError("nekad") if about["name"] == "Fel" else ValueError("x")
+        if about["name"] == "Ändras":
+            api.put(f"/api/wines/{ids['Ändras']}", json=BAROLO | {"name": "Ändras", "food": "Min egen"})
+        return GOOD
+
+    with TestClient(main.create_app(conf, allowed=(), write_food=food, write_guide=lambda *_: TEXTS)) as api:
+        ids = {n: add(api, name=n, food="Gammal")["id"] for n in ("Ett", "Upptagen", "Fel", "Ändras", "Trasig")}
+        empty = add(api, name="Slut", food="Gammal", quantity=0)["id"]
+        api.post(f"/api/wines/{ids['Ett']}/guide")
+        assert api.post("/api/rewrite").status_code == 202
+        state = rewritten(api)
+        assert (state["total"], state["failed"]) == (5, 2)
+        got = {n: api.get(f"/api/wines/{i}").json() for n, i in ids.items()}
+        assert {n: w["food"] for n, w in got.items()} == {
+            "Ett": GOOD["food"], "Upptagen": GOOD["food"], "Fel": "Gammal", "Ändras": "Min egen", "Trasig": "Gammal"}
+        assert got["Ett"]["guide"] == TEXTS and got["Upptagen"]["guide"] is None
+        assert got["Ett"]["food_why"] == GOOD["food_why"] and got["Ett"]["quantity"] == BAROLO["quantity"]
+        assert api.get(f"/api/wines/{empty}").json()["food"] == "Gammal"
+        api.delete("/api/rewrite")
+        assert api.get("/api/text-model").json()["rewrite"]["total"] == 0
+
+
+def test_rewrite_stops_when_denied_and_resumes(conf):
+    def deny(about, _):
+        raise label.LabelError("nekad")
+
+    with TestClient(main.create_app(conf, allowed=(), write_food=deny)) as api:
+        ids = [add(api, name=f"Vin {i}")["id"] for i in range(6)]
+        api.post("/api/rewrite")
+        assert rewritten(api) == {"left": 0, "total": 6, "failed": 6, "error": "nekad"}
+    state = json.loads((conf.data / "text.json").read_text())
+    (conf.data / "text.json").write_text(json.dumps(state | {"todo": ids[4:], "total": 6, "failed": 0, "error": ""}))
+    done = []
+    with TestClient(main.create_app(conf, allowed=(), write_food=lambda a, _: done.append(a["name"]) or GOOD)) as api:
+        assert rewritten(api)["failed"] == 0
+    assert done == ["Vin 4", "Vin 5"]

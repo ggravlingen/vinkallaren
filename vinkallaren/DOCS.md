@@ -22,6 +22,15 @@ Byt modell i inställningarna och starta om appen.
 | Mistral Pixtral Large | `eu.mistral.pixtral-large-2502-v1:0` | eu-north-1 |
 | Qwen3 VL 235B | `qwen.qwen3-vl-235b-a22b` | eu-west-1 |
 
+### Textmodell
+En annan modell kan skriva **Passar till** och **Om vinet**. Tryck på **Textmodell** längst ned på **Start**, jämför på ett
+av dina viner och välj den som skriver bäst. Appen behöver inte startas om. Bara producent, namn, årgång, typ, land, region
+och druvor skickas. Förslagen körs inom EU, och modeller med id som börjar på `global.` eller `us.` går inte att välja.
+Svarar textmodellen inte när en etikett läses används texten från modellen som läser etiketten.
+
+**Skriv om texterna** gör om texterna på vinerna du har hemma. Det du själv har ändrat i de fälten skrivs över.
+
+### Om etiketterna läses fel
 Läser modellen fel ofta, prova en annan. Kontrollera alltid årgång och drickfönster innan du sparar.
 
 ## Drickfönster

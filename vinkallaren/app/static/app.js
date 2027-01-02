@@ -108,15 +108,21 @@ const picture = (w) => w.framed || w.photo
 let loaded = false, startShown = "", mealStep = 0, mealDay = "";
 const at = (w) => `${w.quantity === 1 ? "1 flaska" : `${w.quantity} flaskor`} ${full(w)}`;
 const WHY = { passerat: "har passerat sitt drickfönster", snart: "bör drickas i år", nu: "är bra att dricka nu" };
+// Rätterna i Passar till, och förklaringen till en av dem. Äldre texter har en gemensam förklaring,
+// som bara hör till rätten om den är ensam
+const dishes = (w) => w.food.split(/[,;\n](?![^(]*\))/).map((d) => d.trim().replace(/\.$/, "")).filter(Boolean);
+function whyOf(w, dish) {
+  const start = `${dish}: `.toLocaleLowerCase("sv"), line = w.food_why.split("\n").find((l) => l.toLocaleLowerCase("sv").startsWith(start));
+  return line ? line.slice(start.length).trim() : dishes(w).length === 1 ? w.food_why : "";
+}
 // Rätter till det som är mest bråttom. Finns inget sådant, till det som är drickfärdigt
 function meals(home) {
   const list = home.filter((w) => w.food.trim()).sort(ORDER.window);
   const late = list.filter((w) => w.status === "passerat"), year = list.filter((w) => w.status === "snart");
   const pool = late.length || year.length ? [...late, ...year] : list.filter((w) => w.status === "nu");
   const found = new Map();
-  for (const w of pool) for (const part of w.food.split(/[,;\n](?![^(]*\))/)) {
-    const dish = part.trim().replace(/\.$/, ""), key = dish.toLocaleLowerCase("sv");
-    if (!dish) continue;
+  for (const w of pool) for (const dish of dishes(w)) {
+    const key = dish.toLocaleLowerCase("sv");
     if (!found.has(key)) found.set(key, { dish: capital(dish), wines: [] });
     if (!found.get(key).wines.includes(w)) found.get(key).wines.push(w);
   }
@@ -129,13 +135,14 @@ function showMeal(home) {
   const { all, first } = meals(home);
   if (!all.length) return $("meal").replaceChildren();
   const { dish, wines: fits } = all[(Date.parse(today()) / 864e5 % first + mealStep) % all.length];
+  const why = fits.map((w) => whyOf(w, dish)).find(Boolean);
   const some = fits.slice(0, 3), reasons = [...new Set(some.map((w) => w.status))];
   const words = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} och ${list.at(-1)}` : list[0]);
   const text = words(reasons.map((r) => `${words(some.filter((w) => w.status === r).map(at))} som ${WHY[r]}`));
   $("meal").replaceChildren(h("h2", { className: "group" }, "Vad ska jag äta?"), h("div", { className: "card" },
     h("h3", {}, dish),
     h("p", {}, reasons[0] === "nu" ? `Passar bra, för du har ${text}.` : `Köp hem till det här, för du har ${text}.`),
-    fits[0].food_why ? h("p", { className: "sub" }, fits[0].food_why) : null,
+    why ? h("p", { className: "sub" }, why) : null,
     h("div", { className: "row" },
       h("button", { type: "button", onclick: () => (fits.length > 1 ? openWines({ q: dish }) : openWine(fits[0].id)) }, fits.length > 1 ? "Visa vinerna" : "Visa vinet"),
       all.length > 1 ? h("button", { type: "button", id: "meal-next", onclick: () => { mealStep++; showMeal(home); $("meal-next").focus(); } }, "Annat förslag") : null)));
@@ -662,8 +669,9 @@ async function openWine(id) {
       w.status === "okänt" ? null : h("div", {}, h("span", { className: `tag ${w.status}` }, STATUS[w.status]), ` ${years(w)}`,
         w.drink_estimated ? h("span", { className: "dim" }, " (uppskattat av AI)") : null, windowBar(w)),
       facts.length ? h("dl", {}, facts.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null,
-      w.food || w.food_why ? h("div", {}, h("h3", {}, "Passar till"), w.food ? h("p", { className: "note" }, w.food) : null,
-        w.food_why ? h("p", { className: "note dim" }, w.food_why) : null) : null,
+      w.food || w.food_why ? h("div", {}, h("h3", {}, "Passar till"), w.food_why.includes("\n") && dishes(w).every((d) => whyOf(w, d))
+        ? h("dl", { className: "pairs" }, dishes(w).flatMap((d) => [h("dt", {}, capital(d)), h("dd", {}, whyOf(w, d))]))
+        : [w.food ? h("p", { className: "note" }, w.food) : null, w.food_why ? h("p", { className: "note dim" }, w.food_why) : null]) : null,
       guideBox(w),
       w.note ? h("p", { className: "note" }, w.note) : null,
       w.tastings.length ? h("div", {}, h("h3", {}, "Druckit"), h("ul", { className: "past" }, w.tastings.map((t) =>
@@ -1246,6 +1254,91 @@ $("undo").onclick = async () => {
   } catch (e) { $("drink-error").textContent = e.message; }
 };
 
+// --- Textmodell ---
+
+let textRun = 0, textModel = null, textTimer = 0, tried = [];
+async function openTexts() {
+  const home = wines.filter((w) => w.quantity > 0).sort(ORDER.window);
+  try { textModel = await api("text-model"); } catch (e) { return toast(e.message); }
+  textRun++;
+  tried = textModel.options.map((o) => ({ ...o, region: "" }));
+  if (!tried.some((o) => o.id === textModel.model && o.region === textModel.region)) tried.push({ id: textModel.model, name: textModel.model, region: textModel.region });
+  options($("texts-wine"), "Välj ett vin", home.map((w) => [`${w.id}`, full(w)]));
+  if (!$("texts-wine").value && home.length) $("texts-wine").value = home[0].id;
+  $("texts-compare").disabled = !home.length;
+  $("texts-error").textContent = "";
+  showTexts();
+  $("texts").showModal();
+  $("texts").scrollTop = 0;
+}
+function showTexts() {
+  const inUse = (o) => o.id === textModel.model && o.region === textModel.region;
+  $("texts-results").replaceChildren(...tried.map((o) => h("section", { className: "card" }, h("h3", {}, o.name),
+    o.name !== o.id || o.region ? h("p", { className: "sub" }, [o.id, o.region].filter(Boolean).join(", ")) : null,
+    o.busy ? h("p", { className: "sub busy" }, "Skriver …") : o.error ? h("p", { className: "sub" }, `Inte tillgänglig. ${o.error}`)
+      : o.text ? h("p", { className: "note" }, o.text) : null,
+    h("div", { className: "row" }, h("button", { type: "button", disabled: inUse(o) || !!o.busy || !!o.error, onclick: () => useText(o) }, inUse(o) ? "Används nu" : "Använd den här")))));
+  const { left, total, failed, error } = textModel.rewrite, n = wines.filter((w) => w.quantity > 0).length;
+  $("texts-rewrite").hidden = !n;
+  $("texts-start").hidden = !!left;
+  $("texts-stop").hidden = !left;
+  $("texts-start").textContent = n === 1 ? "Skriv om texterna för mitt vin" : `Skriv om texterna för mina ${n} viner`;
+  $("texts-progress").textContent = left ? `Skriver om texterna, ${total - left} av ${total} klara. Du kan stänga rutan under tiden.`
+    : total ? `Klart. ${total - failed} av ${total} skrevs om.${failed ? ` Senaste felet: ${error}` : ""}` : "Skriver om Passar till, Varför det passar och Om vinet med modellen du använder nu.";
+  clearTimeout(textTimer);
+  if (left) textTimer = setTimeout(followTexts, 2500);
+}
+async function followTexts() {
+  try { textModel.rewrite = (await api("text-model")).rewrite; } catch { /* provas igen */ }
+  if (!textModel.rewrite.left) await refresh().catch(() => {});
+  showTexts();
+}
+async function tryText(o) {
+  const run = textRun;
+  Object.assign(o, { busy: true, error: "", text: "" });
+  showTexts();
+  try {
+    const found = await api("text-model/try", "POST", { wine: Number($("texts-wine").value), model: o.id, region: o.region });
+    o.text = found.food_why;
+  } catch (e) { o.error = e.message; }
+  o.busy = false;
+  if (run === textRun) showTexts();
+}
+async function useText(o) {
+  try {
+    textModel = await api("text-model", "PUT", { model: o.id, region: o.region });
+    toast("Nya texter skrivs med den modellen");
+  } catch (e) { toast(e.message); }
+  showTexts();
+}
+$("texts-open").onclick = openTexts;
+$("texts-compare").onclick = () => {
+  if (!$("texts-wine").value) return;
+  textRun++;
+  tried = tried.map(({ id, name, region }) => ({ id, name, region })); // gamla svar som är på väg räknas inte
+  for (const o of tried) tryText(o);
+};
+$("texts-own").onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target.elements, id = f.model.value.trim(), region = f.region.value.trim();
+  $("texts-error").textContent = !id ? "Fyll i modellens id." : !$("texts-wine").value ? "Välj ett vin att jämföra på." : "";
+  if ($("texts-error").textContent) return;
+  tried = tried.filter((o) => o.id !== id || o.region !== region);
+  const o = { id, name: id, region };
+  tried.push(o);
+  tryText(o);
+  $("texts-results").lastChild.scrollIntoView({ block: "center" });
+};
+$("texts-start").onclick = async () => {
+  if (!confirm("Skriva om Passar till, Varför det passar och Om vinet? Det du själv har ändrat i de fälten skrivs över.")) return;
+  try { textModel.rewrite = await api("rewrite", "POST"); } catch (e) { toast(e.message); }
+  showTexts();
+};
+$("texts-stop").onclick = async () => {
+  try { await api("rewrite", "DELETE"); textModel.rewrite = (await api("text-model")).rewrite; } catch (e) { toast(e.message); }
+  showTexts();
+};
+
 // --- Knappar ---
 
 for (const b of document.querySelectorAll("[data-view]")) b.onclick = () => view(b.dataset.view).catch((e) => toast(e.message));
@@ -1318,6 +1411,6 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("online", retrySending);
 setInterval(retrySending, 15000);
 
-api("config").then((c) => { ai = c.ai; queueShown = ""; showQueue(); }).catch(() => {});
+api("config").then((c) => { ai = c.ai; $("texts-open").hidden = !ai; queueShown = ""; showQueue(); }).catch(() => {});
 restorePhotos().catch((e) => console.error("Osända bilder kunde inte läsas", e));
 view("start").catch((e) => { $("start-empty").textContent = e.message; }).finally(repaint);

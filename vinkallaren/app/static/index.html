@@ -33,6 +33,7 @@
       <div class="card"><p id="summary"></p><dl id="cellar" class="numbers"></dl></div>
     </div>
     <p class="empty" id="start-empty" role="status"></p>
+    <button type="button" id="texts-open" class="quiet" hidden><span class="spark"></span>Textmodell</button>
   </section>
   <section id="home" hidden>
     <div id="tools">
@@ -75,6 +76,23 @@
 
 <dialog id="wine" aria-labelledby="wine-title"></dialog>
 <dialog id="stats" aria-labelledby="stats-title"></dialog>
+<dialog id="texts" aria-labelledby="texts-title">
+  <div class="bar"><h2 id="texts-title">Textmodell</h2><button type="button" data-close>Stäng</button></div>
+  <div class="body">
+    <p>Välj vilken modell som skriver <b>Passar till</b> och <b>Om vinet</b>. Etiketterna läses som förut.</p>
+    <label>Jämför på<select id="texts-wine"></select></label>
+    <button type="button" id="texts-compare" class="primary">Jämför modellerna</button>
+    <div id="texts-results"></div>
+    <details><summary class="quiet">Egen modell</summary><form id="texts-own" class="body">
+      <label>Modellens id i Bedrock<input name="model" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label>Region i EU, om den bara finns där<input name="region" placeholder="eu-west-1" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <button>Prova</button>
+      <p class="error" id="texts-error" role="alert"></p>
+    </form></details>
+    <section id="texts-rewrite"><h3>Viner du redan har</h3><p id="texts-progress" class="sub" role="status"></p>
+      <div class="row"><button type="button" id="texts-start"></button><button type="button" id="texts-stop">Avbryt</button></div></section>
+  </div>
+</dialog>
 
 <dialog id="edit" aria-labelledby="edit-title">
   <form id="edit-form" novalidate>
@@ -109,7 +127,7 @@
       </div>
       <label class="check" id="estimated"><input type="checkbox" name="drink_estimated">Åren är en uppskattning av AI</label>
       <label>Passar till<textarea name="food" rows="2" maxlength="500"></textarea></label>
-      <label>Varför det passar<textarea name="food_why" rows="3" maxlength="2000"></textarea></label>
+      <label>Varför det passar<textarea name="food_why" rows="5" maxlength="2000"></textarea></label>
       <div class="pair">
         <label>Pris per flaska<input name="price" inputmode="decimal" maxlength="12" autocomplete="off"></label>
         <label>Valuta<select name="currency"></select></label>
