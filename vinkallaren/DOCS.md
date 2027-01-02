@@ -94,7 +94,8 @@ Fyll i vad en flaska är värd i dag när du lägger till eller ändrar ett vin.
 
 ## Pris och köpställe
 Uppgifterna gäller det senaste köpet av vinet. Köper du samma vin igen till ett annat pris ersätts
-det gamla. Butikens artikelnummer, till exempel Systembolagets, går att söka på.
+det gamla. Inköpsdatum skrivs som åååå-mm-dd. Du kan också klistra in en text eller länk med ett datum i,
+till exempel från CellarTracker. Butikens artikelnummer, till exempel Systembolagets, går att söka på.
 Är vinet köpt på Systembolaget blir numret en länk till vinets sida där.
 
 ## Din data

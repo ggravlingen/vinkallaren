@@ -60,6 +60,16 @@ const bottles = (n) => `${n} ${n === 1 ? "flaska" : "flaskor"}`;
 const grapes = (w) => w.grapes.split(",").map((g) => g.trim()).filter(Boolean);
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+// Första giltiga datumet i en text, t.ex. en inklistrad länk. Skrivs 2011-07-19 eller 20110719
+function findDate(text) {
+  for (const part of text.match(/\d+(-\d+)*/g) ?? []) {
+    const found = /^(\d{4})-?(\d\d)-?(\d\d)$/.exec(part);
+    if (!found || found[1] < "1800" || found[1] > "2200") continue;
+    const date = found.slice(1).join("-"), real = new Date(`${date}T00:00:00Z`);
+    if (!isNaN(real) && real.toISOString().startsWith(date)) return date; // 2011-02-30 finns inte
+  }
+  return "";
+}
 function years(w) {
   if (w.drink_from && w.drink_to) return w.drink_from === w.drink_to ? `${w.drink_to}` : `${w.drink_from}–${w.drink_to}`;
   return w.drink_from ? `från ${w.drink_from}` : w.drink_to ? `till ${w.drink_to}` : "";
@@ -760,7 +770,9 @@ function values() {
     if (sum && !/^\d+(\.\d{1,2})?$/.test(sum)) throw new Error(`${FIELDS[k]} ska vara ett belopp, t.ex. 249 eller 249,50`);
     v[k] = sum ? Number(sum) : null;
   }
-  v.purchased ||= null;
+  const day = v.purchased.trim();
+  v.purchased = findDate(day) || null;
+  if (day && !v.purchased) throw new Error("Inköpsdatum ska skrivas som åååå-mm-dd");
   return { ...v, drink_estimated: form.elements.drink_estimated.checked, photo, framed };
 }
 
@@ -943,6 +955,17 @@ for (const input of $("drink-pick").querySelectorAll("input"))
   input.onchange = () => { const [file] = input.files; input.value = ""; if (file) snap(file); };
 $("again").onclick = analyze;
 $("stats-open").onclick = openStats;
+const bought = form.elements.purchased;
+bought.onpaste = (e) => {
+  const date = findDate(e.clipboardData?.getData("text") ?? "");
+  if (date) { e.preventDefault(); bought.value = date; }
+};
+// Bindestrecken sätts in medan man skriver sist i fältet, sifferknappsatsen saknar dem
+bought.oninput = (e) => {
+  const digits = bought.value.replace(/-/g, "");
+  if (e.inputType !== "insertText" || bought.selectionStart !== bought.value.length || !/^\d{1,8}$/.test(digits)) return;
+  bought.value = [digits.slice(0, 4), digits.slice(4, 6), digits.slice(6)].filter(Boolean).join("-");
+};
 $("reframe").onclick = openFrame;
 // Sökningen byggs när man trycker, av det som står i formuläret just då
 $("find-price").onclick = (e) => {
