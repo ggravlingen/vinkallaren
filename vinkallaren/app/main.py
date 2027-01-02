@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -17,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import db, label, wine
+from . import db, label, texts, wine
 from .settings import load
 
 INGRESS = "172.30.32.2"
@@ -29,7 +30,7 @@ COLUMNS = ("producer", "name", "vintage", "type", "country", "region", "grapes",
            "store_ref", "food", "food_why", "framed", "purchased", "value",
            "value_currency")
 # Det som provningsguiden bygger på. Ändras något av det gäller guiden inte längre.
-IDENTITY = ("producer", "name", "vintage", "type", "country", "region", "grapes")
+IDENTITY = label.KNOWN
 
 
 class Input(BaseModel):
@@ -111,6 +112,20 @@ class Count(Input):
     count: int = Field(ge=1, le=999)
 
 
+class TextModel(Input):
+    model: str = ""
+    region: str = ""
+
+    @model_validator(mode="after")
+    def check_eu(self):
+        texts.check(self.model, self.region)
+        return self
+
+
+class Trial(TextModel):
+    wine: int
+
+
 class PhotoRef(Input):
     photo: str
 
@@ -128,7 +143,7 @@ def index_html() -> str:
 
 
 def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
-               write_guide=label.guide):
+               write_guide=label.guide, write_food=label.pairing):
     photos = settings.data / "photos"
     photos.mkdir(parents=True, exist_ok=True)
     db_path = settings.data / "vin.db"
@@ -335,6 +350,58 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
                 con.execute("UPDATE wines SET value=?,value_currency=?,valued=? WHERE id=?",
                             (body.value, body.value_currency, dt.date.today().isoformat(), wid))
             return public(find(con, "wines", wid))
+
+    def rewrite_one(wid: int):
+        """Nya texter på ett vin. Har det ändrats eller försvunnit under tiden lämnas det som det är."""
+        keep = (*IDENTITY, "food", "food_why", "guide")
+        with transaction() as con:
+            row = con.execute("SELECT * FROM wines WHERE id=?", (wid,)).fetchone()
+        if not row:
+            return
+        known = {c: row[c] for c in IDENTITY}
+        new = write_food(known, settings)
+        guide = json.dumps(write_guide(known, settings), ensure_ascii=False) if row["guide"] else None
+        with transaction() as con:
+            now = con.execute("SELECT * FROM wines WHERE id=?", (wid,)).fetchone()
+            if now and all(now[c] == row[c] for c in keep):
+                con.execute("UPDATE wines SET food=?,food_why=?,guide=? WHERE id=?",
+                            (new["food"], new["food_why"], guide, wid))
+
+    writing = texts.Texts(settings, rewrite_one)
+    writing.start()  # avbruten av en omstart
+
+    @app.get("/api/text-model")
+    def text_model():
+        return {"model": settings.text_model or settings.model, "region": settings.text_region,
+                "options": [{"id": i, "name": n} for i, n in texts.OPTIONS if i != settings.model]
+                + [{"id": settings.model, "name": "Samma som läser etiketterna"}],
+                "rewrite": writing.progress()}
+
+    @app.put("/api/text-model")
+    def choose_text_model(body: TextModel):
+        writing.choose(body.model, body.region)
+        return text_model()
+
+    @app.post("/api/text-model/try")
+    def try_text_model(body: Trial):
+        with transaction() as con:
+            row = find(con, "wines", body.wine)
+        try:
+            return write_food({c: row[c] for c in IDENTITY},
+                              replace(settings, text_model=body.model, text_region=body.region))
+        except label.LabelError as err:
+            raise HTTPException(502, str(err)) from err
+
+    @app.post("/api/rewrite", status_code=202)
+    def rewrite():
+        with transaction() as con:
+            ids = [r[0] for r in con.execute("SELECT id FROM wines WHERE quantity>0 ORDER BY drink_to IS NULL,drink_to,id")]
+        writing.rewrite(ids)
+        return writing.progress()
+
+    @app.delete("/api/rewrite", status_code=204)
+    def stop_rewrite():
+        writing.stop()
 
     @app.post("/api/wines/{wid}/guide")
     def guide(wid: int):

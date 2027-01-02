@@ -1,5 +1,10 @@
 # Ändringar
 
+## 1.8.0
+- **Textmodell:** en egen modell kan skriva **Passar till** och **Om vinet**, medan etiketterna läses som förut. Jämför modellerna på ett av dina viner längst ned på **Start** och välj den som skriver bäst. Alla förslag körs inom EU
+- **Skriv om texterna** på vinerna du redan har, i bakgrunden
+- **Rättat:** varje maträtt har sin egen förklaring. Tidigare kunde startsidan visa en förklaring som hörde till en annan rätt
+
 ## 1.7.0
 - **Ny startsida** med sökning på mat eller vin, det som väntar på dig, viner att dricka snart och en översikt av källaren. Listan har fått en egen flik, **Viner**
 - **Vad ska jag äta?** föreslår en maträtt till det vin som är mest bråttom att dricka. Ett nytt förslag varje dag, och fler med **Annat förslag**
