@@ -31,7 +31,7 @@ async function api(path, method = "GET", body) {
     : detail ?? `Något gick fel (${res.status})`;
   throw Object.assign(new Error(text), { match: data?.match });
 }
-const FIELDS = { vintage: "Årgång", quantity: "Antal flaskor", drink_from: "Drick från år", drink_to: "Drick till år", date: "Datum", price: "Pris per flaska", currency: "Valuta" };
+const FIELDS = { vintage: "Årgång", quantity: "Antal flaskor", drink_from: "Drick från år", drink_to: "Drick till år", date: "Datum", price: "Pris per flaska", currency: "Valuta", purchased: "Inköpsdatum", value: "Marknadsvärde", value_currency: "Valuta" };
 
 const box = $("toast");
 let toastTimer, toastOn = false;
@@ -64,7 +64,15 @@ function years(w) {
   if (w.drink_from && w.drink_to) return w.drink_from === w.drink_to ? `${w.drink_to}` : `${w.drink_from}–${w.drink_to}`;
   return w.drink_from ? `från ${w.drink_from}` : w.drink_to ? `till ${w.drink_to}` : "";
 }
-const price = (w) => (w.price === null ? "" : `${w.price.toLocaleString("sv-SE", { minimumFractionDigits: w.price % 1 ? 2 : 0 })} ${w.currency}`);
+const amount = (n, currency) => `${n.toLocaleString("sv-SE", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })} ${currency}`;
+const price = (w) => (w.price === null ? "" : amount(w.price, w.currency));
+// Skillnaden mellan marknadsvärde och inköpspris, som "+151 SEK (+51 %)"
+function change(value, cost, currency) {
+  const diff = value - cost, sign = { signDisplay: "exceptZero" };
+  const part = cost ? ` (${Math.round((diff / cost) * 100).toLocaleString("sv-SE", sign)} %)` : "";
+  return `${Math.round(diff).toLocaleString("sv-SE", sign)} ${currency}${part}`;
+}
+const comparable = (w) => w.price !== null && w.value !== null && w.currency === w.value_currency;
 // Systembolagets sida för vinet, om det är köpt där och numret är ifyllt
 const shopUrl = (w) => {
   const number = w.store_ref.replace(/[\s-]/g, "");
@@ -198,12 +206,19 @@ async function openStats() {
     note ? h("p", { className: "sub" }, note) : null);
 
   // Olika valutor räknas aldrig ihop
-  const priced = home.filter((w) => w.price !== null), missing = count(home) - count(priced);
-  const money = unique(priced.map((w) => w.currency)).flatMap((c) => {
-    const list = priced.filter((w) => w.currency === c), sum = list.reduce((n, w) => n + w.price * w.quantity, 0);
+  const priced = home.filter((w) => w.price !== null), worth = home.filter((w) => w.value !== null), both = home.filter(comparable);
+  const total = (list, key) => list.reduce((n, w) => n + w[key] * w.quantity, 0);
+  const money = unique([...priced.map((w) => w.currency), ...worth.map((w) => w.value_currency)]).flatMap((c) => {
+    const bought = priced.filter((w) => w.currency === c), now = worth.filter((w) => w.value_currency === c), pair = both.filter((w) => w.currency === c);
     const show = (n) => `${Math.round(n).toLocaleString("sv-SE")} ${c}`;
-    return [["Totalt", show(sum)], ["Snitt per flaska", show(sum / count(list))]];
+    return [
+      ...(bought.length ? [["Inköpsvärde", show(total(bought, "price"))], ["Snitt per flaska", show(total(bought, "price") / count(bought))]] : []),
+      ...(now.length ? [["Marknadsvärde", show(total(now, "value"))]] : []),
+      ...(pair.length ? [["Sedan köpet", change(total(pair, "value"), total(pair, "price"), c)]] : [])];
   });
+  const without = count(home) - count(priced), unvalued = count(home) - count(worth);
+  const gaps = [without ? `${bottles(without)} saknar inköpspris.` : "", worth.length && unvalued ? `${bottles(unvalued)} saknar marknadsvärde.` : "",
+    both.length && count(both) < count(home) ? `Sedan köpet räknas på ${bottles(count(both))} som har båda i samma valuta.` : ""].filter(Boolean).join(" ");
   const part = (names, key) => Object.entries(names).map(([k, label]) => [label, count(home.filter((w) => w[key] === k))])
     .filter(([, n]) => n).map(([label, n]) => [label, bottles(n)]);
 
@@ -221,8 +236,7 @@ async function openStats() {
   dialog.replaceChildren(
     h("div", { className: "bar" }, h("h2", { id: "stats-title" }, "Statistik"), h("button", { type: "button", onclick: () => dialog.close() }, "Stäng")),
     h("div", { className: "body" },
-      home.length ? section("Inköpsvärde hemma", money, !money.length ? "Fyll i pris på dina viner så räknas värdet ut här."
-        : `Räknat på vad du har betalat.${missing ? ` ${bottles(missing)} saknar pris och är inte med.` : ""}`) : null,
+      home.length ? section("Värde hemma", money, money.length ? gaps : "Fyll i pris eller marknadsvärde på dina viner så räknas värdet ut här.") : null,
       home.length ? section("Hemma", part(GROUP, "type")) : null,
       home.length ? section("När de ska drickas", part(STATUS, "status")) : null,
       section("Druckit", cellar.length || out ? [["Hemifrån i år", bottles(cellar.filter((t) => t.date.startsWith(year)).length)], ["Hemifrån totalt", bottles(cellar.length)],
@@ -385,7 +399,8 @@ async function writeGuide(w, button) {
 async function openWine(id) {
   let w;
   try { w = await api(`wines/${id}`); } catch (e) { return toast(e.message); }
-  const facts = [["Typ", capital(w.type)], ["Land", w.country], ["Region", w.region], ["Druvor", w.grapes], ["Pris", price(w)], ["Köpt hos", w.store], ["Artikelnummer", shopLink(w)]].filter(([, v]) => v);
+  const facts = [["Typ", capital(w.type)], ["Land", w.country], ["Region", w.region], ["Druvor", w.grapes], ["Pris", price(w)], ["Inköpsdatum", w.purchased],
+    ["Marknadsvärde", w.value === null ? "" : h("span", {}, `${amount(w.value, w.value_currency)} `, h("span", { className: "when" }, `(${w.valued})`))], ["Sedan köpet", comparable(w) ? change(w.value, w.price, w.currency) : ""], ["Köpt hos", w.store], ["Artikelnummer", shopLink(w)]].filter(([, v]) => v);
   const dialog = $("wine");
   dialog.replaceChildren(
     h("div", { className: "bar" }, h("h2", { id: "wine-title" }, full(w)), h("button", { type: "button", onclick: () => dialog.close() }, "Stäng")),
@@ -456,9 +471,11 @@ function openEdit(w, queued = null) {
   form.reset();
   options(form.elements.type, "Välj", TYPES.map((t) => [t, capital(t)]));
   const used = wines.filter((x) => x.currency).map((x) => x.currency); // senast tillagda vinet först
-  options(form.elements.currency, "Välj", [...new Set([...CURRENCIES, ...used])].map((c) => [c, c]));
-  fill({ quantity: 1, drink_estimated: false, ...(w ?? queued?.found), currency: w?.currency || used[0] || "SEK" });
-  if (w?.price) form.elements.price.value = `${w.price}`.replace(".", ",");
+  const valued = wines.filter((x) => x.value_currency).map((x) => x.value_currency);
+  for (const field of [form.elements.currency, form.elements.value_currency])
+    options(field, "Välj", [...new Set([...CURRENCIES, ...used, ...valued])].map((c) => [c, c]));
+  fill({ quantity: 1, drink_estimated: false, ...(w ?? queued?.found), currency: w?.currency || used[0] || "SEK", value_currency: w?.value_currency || valued[0] || "SEK" });
+  for (const k of ["price", "value"]) if (w?.[k]) form.elements[k].value = `${w[k]}`.replace(".", ",");
   $("changes").hidden = true;
   showPhoto(w?.photo ?? (queued?.out ? null : queued?.photo) ?? null, w?.framed);
   $("many").hidden = !!(w || queued);
@@ -738,9 +755,12 @@ function values() {
     if (!text && k === "quantity") throw new Error("Ange antal flaskor");
     v[k] = text ? Number(text) : null;
   }
-  const cost = v.price.replace(/\s/g, "").replace(",", ".");
-  if (cost && !/^\d+(\.\d{1,2})?$/.test(cost)) throw new Error("Pris per flaska ska vara ett belopp, t.ex. 249 eller 249,50");
-  v.price = cost ? Number(cost) : null;
+  for (const k of ["price", "value"]) {
+    const sum = v[k].replace(/\s/g, "").replace(",", ".");
+    if (sum && !/^\d+(\.\d{1,2})?$/.test(sum)) throw new Error(`${FIELDS[k]} ska vara ett belopp, t.ex. 249 eller 249,50`);
+    v[k] = sum ? Number(sum) : null;
+  }
+  v.purchased ||= null;
   return { ...v, drink_estimated: form.elements.drink_estimated.checked, photo, framed };
 }
 
@@ -761,10 +781,10 @@ async function save(force = false) {
 }
 
 function duplicate(w) {
-  const { quantity: count, price: cost, currency, store, store_ref } = values();
-  const purchase = { price: cost, currency, store, store_ref };
+  const { quantity: count, price: cost, currency, store, store_ref, purchased, value, value_currency } = values();
+  const purchase = { price: cost, currency, store, store_ref, purchased, value, value_currency };
   $("duplicate").replaceChildren(
-    h("p", {}, `Du har redan ${full(w)} (${bottles(w.quantity)} hemma).${count && (cost !== null || store || store_ref) ? " Lägger du till flaskor här sparas köpuppgifterna från det nya köpet." : ""}`),
+    h("p", {}, `Du har redan ${full(w)} (${bottles(w.quantity)} hemma).${count && (cost !== null || store || store_ref || purchased || value !== null) ? " Lägger du till flaskor här sparas köpuppgifterna från det nya köpet." : ""}`),
     h("div", { className: "row" },
       count ? h("button", { type: "button", className: "primary", onclick: async () => {
         try { await more(w, count, purchase, fromQueue ? `?queue=${fromQueue.id}` : ""); $("edit").close(); } catch (e) { $("edit-error").textContent = e.message; }
@@ -924,6 +944,12 @@ for (const input of $("drink-pick").querySelectorAll("input"))
 $("again").onclick = analyze;
 $("stats-open").onclick = openStats;
 $("reframe").onclick = openFrame;
+// Sökningen byggs när man trycker, av det som står i formuläret just då
+$("find-price").onclick = (e) => {
+  const words = ["producer", "name", "vintage"].map((k) => form.elements[k].value.trim()).join(" ").split(/[\s/]+/).filter(Boolean);
+  if (!words.length) { e.preventDefault(); $("edit-error").textContent = "Fyll i producent eller namn först."; return; }
+  $("find-price").href = `https://www.wine-searcher.com/find/${words.map(encodeURIComponent).join("+")}`;
+};
 $("q").oninput = showHome;
 for (const id of ["sort", "f-type", "f-country", "f-grape", "f-status"]) $(id).onchange = showHome;
 $("ready").onclick = () => { $("ready").setAttribute("aria-pressed", $("ready").getAttribute("aria-pressed") !== "true"); showHome(); };

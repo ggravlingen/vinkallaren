@@ -1,4 +1,5 @@
 import base64
+import datetime
 import json
 import os
 import sqlite3
@@ -130,6 +131,28 @@ def test_purchase(api):
     assert api.post(url, json={"store": "Vinbutik"}).json()["store_ref"] == ""
     assert api.post(url, json={"store": "Enoteca", "store_ref": "B7"}).json()["store_ref"] == "B7"
     assert add(api, name="Annat", price=None, currency="SEK")["currency"] == ""
+
+
+def test_market_value(api, conf):
+    w = add(api, price=299, currency="SEK", purchased="2024-05-01", value=450.5, value_currency="SEK")
+    today = datetime.date.today().isoformat()
+    assert (w["purchased"], w["value"], w["value_currency"], w["valued"]) == ("2024-05-01", 450.5, "SEK", today)
+    url = f"/api/wines/{w['id']}"
+    con = sqlite3.connect(conf.data / "vin.db")
+    con.execute("UPDATE wines SET valued='2025-01-01'")
+    con.commit()
+    con.close()
+    same = BAROLO | {"value": 450.5, "value_currency": "SEK"}
+    assert api.put(url, json=same | {"note": "x"}).json()["valued"] == "2025-01-01"
+    r = api.post(url + "/add", json={}).json()
+    assert (r["value"], r["valued"]) == (450.5, "2025-01-01")
+    assert api.put(url, json=same | {"value": 500}).json()["valued"] == today
+    r = api.post(url + "/add", json={"purchased": "2026-02-03", "value": 60, "value_currency": "EUR"}).json()
+    assert (r["purchased"], r["value"], r["value_currency"]) == ("2026-02-03", 60, "EUR")
+    assert f";2026-02-03;60,0;EUR;{today}" in api.get("/api/export/viner.csv").text
+    r = api.put(url, json=BAROLO | {"value_currency": "SEK"}).json()
+    assert (r["purchased"], r["value"], r["value_currency"], r["valued"]) == (None, None, "", None)
+    assert api.put(url, json=BAROLO | {"value": 5}).status_code == 422
 
 
 @pytest.mark.parametrize("bad", [{"price": 10}, {"price": -1, "currency": "SEK"},
@@ -342,6 +365,8 @@ def test_migration_from_1_4(tmp_path):
     db.init(path)
     assert con.execute("SELECT date,rating,note,out,place,out_photo FROM tastings").fetchall() == [
         ("2026-01-01", 4, "Gott", 0, "", None)]
+    assert con.execute("SELECT purchased,value,value_currency,valued FROM wines").fetchall() == [
+        (None, None, "", None)]
     assert con.execute("SELECT photo,out,note FROM queue").fetchall() == [("x.jpg", 0, "")]
     con.close()
 

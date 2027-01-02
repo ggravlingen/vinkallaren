@@ -25,7 +25,8 @@ MAX_PHOTO = 5_000_000
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 COLUMNS = ("producer", "name", "vintage", "type", "country", "region", "grapes", "drink_from",
            "drink_to", "drink_estimated", "quantity", "note", "photo", "price", "currency", "store",
-           "store_ref", "food", "food_why", "framed")
+           "store_ref", "food", "food_why", "framed", "purchased", "value",
+           "value_currency")
 # Det som provningsguiden bygger på. Ändras något av det gäller guiden inte längre.
 IDENTITY = ("producer", "name", "vintage", "type", "country", "region", "grapes")
 
@@ -35,11 +36,14 @@ class Input(BaseModel):
 
 
 class Purchase(Input):
-    """Senaste köpet: pris per flaska, valuta, köpställe och butikens artikelnummer."""
+    """Senaste köpet och vad en flaska är värd i dag."""
     price: float | None = Field(None, ge=0, le=10_000_000, allow_inf_nan=False)
     currency: str = Field("", pattern="^([A-Z]{3})?$")
     store: str = Field("", max_length=200)
     store_ref: str = Field("", max_length=100)
+    purchased: dt.date | None = None
+    value: float | None = Field(None, ge=0, le=10_000_000, allow_inf_nan=False)
+    value_currency: str = Field("", pattern="^([A-Z]{3})?$")
 
     @model_validator(mode="after")
     def check_price(self):
@@ -49,6 +53,12 @@ class Purchase(Input):
             raise ValueError("Ange valuta för priset")
         else:
             self.price = round(self.price, 2)
+        if self.value is None:
+            self.value_currency = ""
+        elif not self.value_currency:
+            raise ValueError("Ange valuta för marknadsvärdet")
+        else:
+            self.value = round(self.value, 2)
         return self
 
 
@@ -227,6 +237,18 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
         con.execute("UPDATE queue SET status='väntar' WHERE status='läser'")
     start_reading()
 
+    def columns(body: Wine) -> dict:
+        return body.model_dump(include=set(COLUMNS)) | {
+            "purchased": body.purchased.isoformat() if body.purchased else None}
+
+    def set_valued(con, wid, old=None):
+        """Kommer ihåg vilken dag marknadsvärdet skrevs in. Ett oförändrat värde behåller sin dag."""
+        new = find(con, "wines", wid)
+        if new["value"] is None:
+            con.execute("UPDATE wines SET valued=NULL WHERE id=?", (wid,))
+        elif not old or any(old[c] != new[c] for c in ("value", "value_currency")):
+            con.execute("UPDATE wines SET valued=? WHERE id=?", (dt.date.today().isoformat(), wid))
+
     def leave_queue(con, qid, wid):
         """Bilden är hanterad. Är den redan borta har någon annan sparat den."""
         if qid is not None:
@@ -251,9 +273,10 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
                 for r in con.execute("SELECT * FROM wines"):
                     if wine.key(r["producer"], r["name"], r["vintage"]) == wanted:
                         return JSONResponse({"detail": "Vinet finns redan", "match": public(r)}, 409)
-            values = body.model_dump()
+            values = columns(body)
             cur = con.execute(f"INSERT INTO wines({','.join(COLUMNS)}) "
                               f"VALUES({','.join('?' * len(COLUMNS))})", [values[c] for c in COLUMNS])
+            set_valued(con, cur.lastrowid)
             leave_queue(con, queue, cur.lastrowid)
             return public(find(con, "wines", cur.lastrowid))
 
@@ -268,9 +291,10 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
         check_photos(body)
         with transaction() as con:
             old = find(con, "wines", wid)
-            values = body.model_dump()
+            values = columns(body)
             con.execute(f"UPDATE wines SET {','.join(c + '=?' for c in COLUMNS)} WHERE id=?",
                         [*(values[c] for c in COLUMNS), wid])
+            set_valued(con, wid, old)
             if any(old[c] != values[c] for c in IDENTITY):
                 con.execute("UPDATE wines SET guide=NULL WHERE id=?", (wid,))
             result = public(find(con, "wines", wid))
@@ -300,6 +324,11 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
                             "store=? WHERE id=?", (body.store, body.store, wid))
             if body.store_ref:
                 con.execute("UPDATE wines SET store_ref=? WHERE id=?", (body.store_ref, wid))
+            if body.purchased:
+                con.execute("UPDATE wines SET purchased=? WHERE id=?", (body.purchased.isoformat(), wid))
+            if body.value is not None:
+                con.execute("UPDATE wines SET value=?,value_currency=?,valued=? WHERE id=?",
+                            (body.value, body.value_currency, dt.date.today().isoformat(), wid))
             return public(find(con, "wines", wid))
 
     @app.post("/api/wines/{wid}/guide")
@@ -458,10 +487,10 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
                 "viner.csv",
                 ["Producent", "Namn", "Årgång", "Typ", "Land", "Region", "Druvor", "Drick från",
                  "Drick till", "Antal", "Pris", "Valuta", "Köpt hos", "Artikelnummer", "Passar till", "Varför",
-                 "Anteckning"],
+                 "Anteckning", "Inköpsdatum", "Marknadsvärde", "Marknadsvärde valuta", "Värderat"],
                 con.execute("SELECT producer,name,vintage,type,country,region,grapes,drink_from,"
                             "drink_to,quantity,replace(price,'.',','),currency,store,store_ref,food,food_why,"
-                            "note FROM wines ORDER BY producer,name,vintage").fetchall())
+                            "note,purchased,replace(value,'.',','),value_currency,valued FROM wines ORDER BY producer,name,vintage").fetchall())
 
     @app.get("/api/export/druckit.csv")
     def export_tastings():

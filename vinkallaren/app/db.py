@@ -46,6 +46,13 @@ MIGRATIONS = [
     ALTER TABLE tastings ADD COLUMN place TEXT NOT NULL DEFAULT '';
     ALTER TABLE tastings ADD COLUMN out_photo TEXT;
     """,
+    # value: marknadsvärde per flaska, valued: dagen det skrevs in
+    """
+    ALTER TABLE wines ADD COLUMN purchased TEXT;
+    ALTER TABLE wines ADD COLUMN value REAL;
+    ALTER TABLE wines ADD COLUMN value_currency TEXT NOT NULL DEFAULT '';
+    ALTER TABLE wines ADD COLUMN valued TEXT;
+    """,
 ]
 
 

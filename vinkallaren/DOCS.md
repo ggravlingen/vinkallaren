@@ -74,8 +74,8 @@ vinets sida. Antalet flaskor påverkas inte av det du dricker ute.
 hemma visas det inte. **Köp** går till Systembolaget om vinet är köpt där och har ett artikelnummer.
 
 ## Statistik
-Tryck på **Statistik** bredvid antalet flaskor. Värdet räknas på vad du har betalat, inte på vad vinet kostar i dag,
-och olika valutor räknas var för sig. Vad du brukar tycka om visas när minst två viner av samma typ, land eller
+Tryck på **Statistik** bredvid antalet flaskor. Inköpsvärde och marknadsvärde räknas på flaskorna du har hemma,
+och olika valutor räknas var för sig. **Sedan köpet** jämför bara viner som har båda beloppen i samma valuta. Vad du brukar tycka om visas när minst två viner av samma typ, land eller
 druva har betyg. Varje vin räknas en gång, även om du har druckit flera flaskor av det.
 
 ## Om vinet
@@ -87,6 +87,10 @@ du kan skriva en ny. Den beskriver vad som är typiskt för vinet, inte just din
 Öppna ett vin, tryck på **Ändra** och sedan på stjärnikonen bredvid **Passa in bilden**. Formuläret fylls i på nytt från bilden,
 och fält som skiljer sig från dina listas så att du kan behålla det du hade. Inget sparas förrän du
 trycker på **Spara**. Saknar vinet bild lägger du till en först.
+
+## Marknadsvärde
+Fyll i vad en flaska är värd i dag när du lägger till eller ändrar ett vin. Värdet hämtas inte automatiskt.
+**Sök pris på Wine-Searcher** öppnar en sökning på vinet. Appen sparar vilken dag du skrev in värdet.
 
 ## Pris och köpställe
 Uppgifterna gäller det senaste köpet av vinet. Köper du samma vin igen till ett annat pris ersätts
