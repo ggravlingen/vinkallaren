@@ -1,5 +1,8 @@
 # Ändringar
 
+## 1.6.1
+- **Inköpsdatum** skrivs som åååå-mm-dd, och bindestrecken sätts in av sig själva. Klistrar du in en länk eller text med ett datum, till exempel från CellarTracker, plockas datumet ut
+
 ## 1.6.0
 - Nya fält: **Inköpsdatum** och **Marknadsvärde** per flaska, med en länk som söker upp vinet på Wine-Searcher
 - **Statistik** visar inköpsvärde, marknadsvärde och skillnaden sedan köpet för hela källaren
