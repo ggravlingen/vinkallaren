@@ -407,8 +407,8 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
         return name
 
     @app.post("/api/photo", status_code=201)
-    async def upload(request: Request):
-        return {"photo": await store(request)}
+    async def upload(request: Request, key: str | None = Query(None, pattern="^[0-9a-f]{32}$")):
+        return {"photo": await store(request, f"{key}.jpg" if key else "")}
 
     def queued(row):
         return dict(row) | {"found": json.loads(row["found"]) if row["found"] else None}
@@ -448,6 +448,14 @@ def create_app(settings, allowed=(INGRESS, "127.0.0.1"), read_label=label.read,
         """Något gott som dracks ute. Etiketten läses i kön, men vinet läggs in först när det är köpt."""
         photo_path(body.photo)
         with transaction() as con:
+            # Telefonen skickar igen om svaret försvann på vägen, det ska inte bli en anteckning till
+            row = con.execute("SELECT id FROM queue WHERE photo=? AND out=1", (body.photo,)).fetchone()
+            if row:
+                con.execute("UPDATE queue SET date=coalesce(?,date),rating=?,note=?,place=? WHERE id=?",
+                            (body.date and body.date.isoformat(), body.rating, body.note, body.place, row["id"]))
+                return queued(find(con, "queue", row["id"]))
+            if con.execute("SELECT 1 FROM tastings WHERE out_photo=?", (body.photo,)).fetchone():
+                return {"photo": body.photo}  # redan inlagt på riktigt
             cur = con.execute(
                 "INSERT INTO queue(photo,status,out,note,place,date,rating) VALUES(?,?,1,?,?,?,?)",
                 (body.photo, "väntar" if settings.api_key else "klar", body.note, body.place,
