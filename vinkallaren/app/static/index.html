@@ -16,6 +16,7 @@
       <button type="button" data-view="queue" id="queue-tab" hidden></button>
     </nav>
     <button type="button" id="add" class="primary">Lägg till</button>
+    <label class="button primary" id="add-queue" hidden>Lägg till<input type="file" accept="image/*" multiple aria-label="Lägg till bilder i kön"></label>
   </div>
 </header>
 <main>
@@ -65,7 +66,7 @@
     <div class="bar"><h2 id="edit-title"></h2><button type="button" data-close>Avbryt</button></div>
     <div class="body">
       <div id="photo-box">
-        <img id="photo" alt="Vinets bild" hidden>
+        <img id="photo" alt="Öppna vinets bild" hidden>
         <div class="row">
           <label class="button primary">Fota flaskan<input type="file" accept="image/*" capture="environment"></label>
           <label class="button">Välj bild<input type="file" accept="image/*"></label>
@@ -141,12 +142,17 @@
   <div class="foot"><button type="button" class="primary" id="use-frame">Använd bilden</button></div>
 </dialog>
 
+<dialog id="viewer" aria-labelledby="viewer-title">
+  <div class="bar"><h2 id="viewer-title">Bild</h2><button type="button" data-close>Stäng</button></div>
+  <div id="viewer-area"><img id="viewer-image" alt="Bilden i helskärm" draggable="false"></div>
+</dialog>
+
 <dialog id="drink" aria-labelledby="drink-title">
   <form id="drink-form" novalidate>
     <div class="bar"><h2 id="drink-title"></h2><button type="button" data-close>Avbryt</button></div>
     <div class="body">
       <p id="drink-wine" class="dim"></p>
-      <img id="snap" class="big" alt="Din bild" hidden>
+      <img id="snap" class="big" alt="Öppna din bild" hidden>
       <div class="row" id="drink-pick">
         <label class="button primary">Ta bild<input type="file" accept="image/*" capture="environment"></label>
         <label class="button">Välj bild<input type="file" accept="image/*"></label>

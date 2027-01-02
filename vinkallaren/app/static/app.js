@@ -243,6 +243,8 @@ async function refresh() {
 async function view(name) {
   for (const id of ["home", "log", "queue"]) $(id).hidden = id !== name;
   for (const b of document.querySelectorAll("[data-view]")) b.toggleAttribute("aria-current", b.dataset.view === name);
+  $("add").hidden = name === "queue";
+  $("add-queue").hidden = name !== "queue"; // i kön fylls kön på
   document.querySelector("main").scrollTop = 0;
   await refresh();
 }
@@ -268,7 +270,7 @@ function showQueue() {
   const failed = sending.filter((s) => s.error).length, left = sending.length - failed;
   $("queue-info").textContent = left ? `Skickar bilder, ${left} kvar. Håll sidan öppen tills alla är skickade.`
     : failed ? `${failed} ${failed === 1 ? "bild" : "bilder"} kunde inte skickas. Håll sidan öppen och försök igen.`
-    : "Tryck på en bild för att granska och spara vinet.";
+    : "Tryck på ett vin för att granska och spara det, eller på bilden för att se den större.";
   const state = JSON.stringify([queue, sending.map((s) => [s.url, s.error])]);
   if (state === queueShown) return; // rör inte listan i onödan, då behåller knapparna fokus
   queueShown = state;
@@ -276,8 +278,9 @@ function showQueue() {
   const button = (text, onclick, className = "") => h("button", { type: "button", className, onclick }, text);
   $("queued").replaceChildren(
     ...queue.map((q) => h("li", {},
+      h("button", { type: "button", className: "thumb", ariaLabel: `Öppna bilden${q.found ? ` av ${full(q.found)}` : ""}`, onclick: () => openViewer(`api/photo/${q.photo}`) },
+        h("img", { className: "pic", src: `api/photo/${q.photo}`, alt: "" })),
       h("button", { type: "button", className: "item", disabled: q.status === "väntar" || q.status === "läser", onclick: () => openQueued(q) },
-        h("img", { className: "pic", src: `api/photo/${q.photo}`, alt: "" }),
         h("span", { className: "txt" },
           h("span", { className: "title" }, q.found ? full(q.found) : "Nytt vin"),
           h("span", { className: `sub${q.status === "läser" ? " busy" : ""}` }, q.found || q.status !== "klar" ? QUEUE[q.status] : "Fyll i uppgifterna själv"),
@@ -387,7 +390,7 @@ async function openWine(id) {
   dialog.replaceChildren(
     h("div", { className: "bar" }, h("h2", { id: "wine-title" }, full(w)), h("button", { type: "button", onclick: () => dialog.close() }, "Stäng")),
     h("div", { className: "body" },
-      w.photo ? h("img", { className: "big", src: `api/photo/${w.framed || w.photo}`, alt: "Vinets bild" }) : null,
+      w.photo ? zoomable(h("img", { className: "big", src: `api/photo/${w.framed || w.photo}`, alt: "Öppna vinets bild" }), `api/photo/${w.photo}`) : null,
       h("p", {}, h("b", {}, w.quantity ? `${bottles(w.quantity)} hemma` : "Inga flaskor hemma")),
       w.status === "okänt" ? null : h("div", {}, h("span", { className: `tag ${w.status}` }, STATUS[w.status]), ` ${years(w)}`,
         w.drink_estimated ? h("span", { className: "dim" }, " (uppskattat av AI)") : null, windowBar(w)),
@@ -442,7 +445,7 @@ function showPhoto(name, fitted = null) {
   $("photo").hidden = !name;
   $("again").hidden = !(name && ai);
   $("reframe").hidden = !name;
-  if (name) $("photo").src = `api/photo/${fitted || name}`; else $("photo").removeAttribute("src");
+  if (name) zoomable($("photo"), `api/photo/${name}`).src = `api/photo/${fitted || name}`; else $("photo").removeAttribute("src");
 }
 function readingText(text = "", kind = "") { $("reading").textContent = text; $("reading").className = kind; }
 
@@ -581,28 +584,50 @@ $("tilt").oninput = () => {
   drawFrame();
 };
 
-const fingers = new Map();
-const stage = $("stage");
-function spot(e) {
-  const r = canvas.getBoundingClientRect(), k = W / r.width;
-  return { x: (e.clientX - r.left) * k - W / 2, y: (e.clientY - r.top) * k - H / 2 };
-}
-stage.onpointerdown = (e) => { stage.setPointerCapture(e.pointerId); fingers.set(e.pointerId, spot(e)); };
-stage.onpointerup = stage.onpointercancel = (e) => fingers.delete(e.pointerId);
-stage.onpointermove = (e) => {
-  if (!fingers.has(e.pointerId)) return;
+// Dra och nyp. move får hur mycket fingrarna flyttat sig (dx, dy) och särat på sig (ratio) kring en punkt (x, y)
+function gestures(area, spot, move, doubleTap) {
+  const fingers = new Map();
+  let travel = 0, last = null;
   const measure = () => {
     const [a, b = a] = [...fingers.values()];
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.hypot(a.x - b.x, a.y - b.y) };
   };
-  const before = measure();
-  fingers.set(e.pointerId, spot(e));
-  const now = measure();
-  if (before.gap && now.gap) zoomTo((fit.scale * now.gap) / before.gap, before.x, before.y);
-  fit.x += now.x - before.x;
-  fit.y += now.y - before.y;
+  area.onpointerdown = (e) => {
+    area.setPointerCapture(e.pointerId);
+    travel = fingers.size ? Infinity : 0;
+    fingers.set(e.pointerId, spot(e));
+  };
+  area.onpointercancel = (e) => fingers.delete(e.pointerId);
+  area.onpointerup = (e) => {
+    const point = fingers.get(e.pointerId);
+    if (!fingers.delete(e.pointerId) || !doubleTap) return;
+    if (travel > 10) { last = null; return; }
+    if (last && e.timeStamp - last.time < 350 && Math.hypot(point.x - last.x, point.y - last.y) < 40) {
+      last = null;
+      doubleTap(point);
+    } else last = { ...point, time: e.timeStamp };
+  };
+  area.onpointermove = (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    const before = measure();
+    fingers.set(e.pointerId, spot(e));
+    const now = measure(), dx = now.x - before.x, dy = now.y - before.y;
+    travel += Math.hypot(dx, dy);
+    move({ x: before.x, y: before.y, dx, dy, ratio: before.gap && now.gap ? now.gap / before.gap : 1 });
+  };
+  return fingers;
+}
+
+const stage = $("stage");
+const fingers = gestures(stage, (e) => {
+  const r = canvas.getBoundingClientRect(), k = W / r.width;
+  return { x: (e.clientX - r.left) * k - W / 2, y: (e.clientY - r.top) * k - H / 2 };
+}, ({ x, y, dx, dy, ratio }) => {
+  if (ratio !== 1) zoomTo(fit.scale * ratio, x, y);
+  fit.x += dx;
+  fit.y += dy;
   drawFrame();
-};
+});
 $("frame").addEventListener("close", () => fingers.clear());
 $("use-frame").onclick = async () => {
   $("use-frame").disabled = true;
@@ -614,6 +639,49 @@ $("use-frame").onclick = async () => {
   } catch (e) { $("frame-error").textContent = e.message; }
   finally { $("use-frame").disabled = false; }
 };
+
+// --- Bilden i helskärm ---
+
+const look = { scale: 1, x: 0, y: 0 }, area = $("viewer-area"), big = $("viewer-image");
+function drawLook() {
+  // Bilden går att dra tills dess kant når rutans, aldrig längre
+  const fitted = Math.min(area.clientWidth / big.naturalWidth, area.clientHeight / big.naturalHeight) || 0;
+  const roomX = Math.max(0, (big.naturalWidth * fitted * look.scale - area.clientWidth) / 2);
+  const roomY = Math.max(0, (big.naturalHeight * fitted * look.scale - area.clientHeight) / 2);
+  look.x = clamp(look.x, -roomX, roomX);
+  look.y = clamp(look.y, -roomY, roomY);
+  big.style.transform = `translate(${look.x}px, ${look.y}px) scale(${look.scale})`;
+}
+function zoomLook(scale, x, y) {
+  const next = clamp(scale, 1, 8), ratio = next / look.scale;
+  look.x = x + (look.x - x) * ratio;
+  look.y = y + (look.y - y) * ratio;
+  look.scale = next;
+}
+const lookFingers = gestures(area, (e) => {
+  const r = area.getBoundingClientRect();
+  return { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 };
+}, ({ x, y, dx, dy, ratio }) => {
+  zoomLook(look.scale * ratio, x, y);
+  look.x += dx;
+  look.y += dy;
+  drawLook();
+}, ({ x, y }) => { zoomLook(look.scale > 1 ? 1 : 3, x, y); drawLook(); });
+function openViewer(src) {
+  Object.assign(look, { scale: 1, x: 0, y: 0 });
+  big.style.transform = "";
+  big.src = src;
+  $("viewer").showModal();
+}
+big.onerror = () => { if ($("viewer").open) { $("viewer").close(); toast("Bilden gick inte att öppna."); } };
+$("viewer").addEventListener("close", () => lookFingers.clear());
+window.addEventListener("resize", () => { if ($("viewer").open) drawLook(); });
+// Alla bilder med data-zoom öppnas i helskärm, även med tangentbord
+document.addEventListener("click", (e) => { const image = e.target.closest("[data-zoom]"); if (image) openViewer(image.dataset.zoom); });
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches?.("img[data-zoom]") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openViewer(e.target.dataset.zoom); }
+});
+const zoomable = (image, src) => { image.dataset.zoom = src; image.tabIndex = 0; image.setAttribute("role", "button"); return image; };
 
 // Fyller i formuläret från etiketten. Inget sparas förrän du trycker på Spara.
 const LABELS = { producer: "Producent", name: "Namn", vintage: "Årgång", type: "Typ", country: "Land", region: "Region", grapes: "Druvor", window: "Drickfönster", food: "Passar till", food_why: "Varför det passar" };
@@ -707,13 +775,14 @@ function duplicate(w) {
 }
 
 form.onsubmit = (e) => { e.preventDefault(); save(); };
-$("many").querySelector("input").onchange = (e) => {
+for (const input of document.querySelectorAll("#many input, #add-queue input")) input.onchange = (e) => {
   sending.push(...[...e.target.files].map((file) => ({ file, url: URL.createObjectURL(file), error: "" })));
   e.target.value = "";
   if (!sending.length) return;
   $("edit").close();
   sendPhotos();
-  view("queue").catch((err) => toast(err.message));
+  if ($("queue").hidden) return view("queue").catch((err) => toast(err.message));
+  $("queued").lastElementChild.scrollIntoView({ block: "nearest" }); // de nya ligger sist
 };
 for (const input of form.querySelectorAll("input[type=file]:not([multiple])"))
   input.onchange = () => { const [file] = input.files; input.value = ""; if (file) usePhoto(file); };
@@ -759,7 +828,7 @@ const openNote = (note = null) => openDrink(null, null, note);
 function showSnap(src) {
   if ($("snap").src.startsWith("blob:")) URL.revokeObjectURL($("snap").src);
   $("snap").hidden = !src;
-  if (src) $("snap").src = src; else $("snap").removeAttribute("src");
+  if (src) zoomable($("snap"), src).src = src; else $("snap").removeAttribute("src");
 }
 async function snap(file) {
   const now = drinking;
