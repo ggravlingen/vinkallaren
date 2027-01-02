@@ -69,8 +69,11 @@ Skriv en maträtt i sökfältet så visas viner som har den under **Passar till*
 
 ## Drack ute
 Tryck på **Drack ute** i **Druckit** eller i **Lägg till**, ta en bild och skriv vad du drack vinet till. Betyg och
-plats är frivilligt. Appen läser etiketten på egen hand och anteckningen hamnar under **Vill köpa**. Utan täckning:
-fota med telefonens kamera, välj bilden senare och ändra datumet.
+plats är frivilligt. Appen läser etiketten på egen hand och anteckningen hamnar under **Vill köpa**.
+
+Det fungerar även utan nät. Bilden och texten sparas i telefonen medan du skriver, och skickas när appen är öppen och
+har nät igen. Blev du avbruten ligger anteckningen kvar under **Vill köpa** som **Inte klar**. För osända
+anteckningar gäller samma sak om olika adresser som för kön.
 
 När du har köpt vinet öppnar du anteckningen och trycker på **Lägg in på riktigt**. Anteckningen flyttar då till
 vinets sida. Antalet flaskor påverkas inte av det du dricker ute.

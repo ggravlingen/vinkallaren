@@ -1,5 +1,10 @@
 # Ändringar
 
+## 1.6.3
+- **Drack ute** har samma skydd som kön. Bilden och texten sparas i telefonen medan du skriver, och finns kvar om nätet försvinner eller sidan laddas om
+- **Spara** fungerar utan nät. Anteckningen ligger under **Vill köpa** och skickas av sig själv när nätet är tillbaka, utan dubbletter
+- **Avbryt** frågar innan en påbörjad anteckning kastas
+
 ## 1.6.2
 - **Rättat: bilder i kön kunde försvinna när nätet försvann.** Bilderna sparas nu i telefonen innan de skickas, och tas bort därifrån först när Home Assistant har bekräftat dem. De finns kvar om sidan laddas om eller appen stängs
 - Osända bilder skickas av sig själva när nätet är tillbaka och appen är öppen, utan dubbletter

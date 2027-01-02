@@ -201,7 +201,7 @@ async function showLog() {
   const list = await api("tastings");
   showAgain(list);
   $("log-title").hidden = !list.length;
-  $("log-empty").textContent = list.length || notes.length ? "" : "Inget druckit än. Tryck på Drack en på ett vins sida så hamnar det här.";
+  $("log-empty").textContent = list.length || notes.length || sending.some((s) => s.note) ? "" : "Inget druckit än. Tryck på Drack en på ett vins sida så hamnar det här.";
   $("tastings").replaceChildren(...list.map((t) => h("li", {}, h("button", { type: "button", className: "item", onclick: () => openWine(t.wine_id) },
     picture(t.out_photo ? { photo: t.out_photo } : t),
     h("span", { className: "txt" },
@@ -290,24 +290,25 @@ async function loadQueue() {
   queue = list.filter((q) => !q.out);
   notes = list.filter((q) => q.out);
   showQueue();
-  showNotes();
 }
 function showQueue() {
-  const count = queue.length + sending.length;
+  showNotes();
+  const photosLeft = sending.filter((s) => !s.note); // osända anteckningar visas under Vill köpa
+  const count = queue.length + photosLeft.length;
   $("queue-tab").hidden = !count;
   $("queue-tab").textContent = `Kö ${count}`;
   if (!count && !$("queue").hidden) view("home").catch((e) => toast(e.message));
-  const failed = sending.filter((s) => s.error).length, waiting = sending.filter((s) => s.wait).length, left = sending.length - failed;
-  const exposed = sending.filter((s) => s.ready && !s.saved && !s.error).length;
+  const failed = photosLeft.filter((s) => s.error).length, waiting = photosLeft.filter((s) => s.wait).length, left = photosLeft.length - failed;
+  const exposed = photosLeft.filter((s) => s.ready && !s.saved && !s.error).length;
   const photos = (n) => `${n} ${n === 1 ? "bild" : "bilder"}`;
   $("queue-info").className = exposed ? "error" : "";
   $("queue-info").textContent = exposed ? `${photos(exposed)} kunde inte sparas i telefonen. Håll sidan öppen tills allt är skickat.`
-    : sending.some((s) => !s.ready) ? "Sparar bilderna i telefonen. Håll sidan öppen ett ögonblick."
+    : photosLeft.some((s) => !s.ready) ? "Sparar bilderna i telefonen. Håll sidan öppen ett ögonblick."
     : waiting ? `Ingen kontakt med Home Assistant. ${photos(left)} ligger sparade i telefonen och skickas när nätet är tillbaka.`
     : left ? `Skickar bilder, ${left} kvar. De är sparade i telefonen tills de har kommit fram.`
     : failed ? `${photos(failed)} kunde inte skickas.`
     : "Tryck på ett vin för att granska och spara det, eller på bilden för att se den större.";
-  const state = JSON.stringify([queue, sending.map((s) => [s.url, s.error, s.wait, s.ready, s.saved, s.count])]);
+  const state = JSON.stringify([queue, photosLeft.map((s) => [s.url, s.error, s.wait, s.ready, s.saved, s.count])]);
   if (state === queueShown) return; // rör inte listan i onödan, då behåller knapparna fokus
   queueShown = state;
   const side = (...buttons) => h("div", { className: "side" }, buttons);
@@ -327,7 +328,7 @@ function showQueue() {
           q.error ? h("span", { className: "sub" }, q.error) : null)),
       side(counter(q, q.found ? full(q.found) : "nytt vin", countQueued), q.status === "fel" && ai ? button("Läs igen", () => api(`queue/${q.id}/retry`, "POST").then(loadQueue).catch((e) => toast(e.message))) : null,
         button("Ta bort", () => removeQueued(q), "danger")))),
-    ...sending.map((s, i) => h("li", {},
+    ...photosLeft.map((s, i) => h("li", {},
       h("div", { className: "item" }, h("img", { className: "pic", src: s.url, alt: "" }),
         h("span", { className: "txt" }, h("span", { className: "title" }, s.name || `Bild ${i + 1}`),
           h("span", { className: "sub" }, s.error || (!s.ready ? "Sparas i telefonen …" : !s.saved ? "Inte sparad i telefonen"
@@ -384,12 +385,12 @@ const outbox = {
 const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 function unsent(key, file, name, more = {}) {
-  return { key, file, name, url: URL.createObjectURL(file), error: "", wait: false, ready: false, saved: false, count: 1, ...more };
+  return { key, file, name, url: file ? URL.createObjectURL(file) : "", error: "", wait: false, ready: false, saved: false, count: 1, ...more };
 }
 function drop(s) {
   s.gone = true;
   sending = sending.filter((x) => x !== s);
-  URL.revokeObjectURL(s.url);
+  if (s.url) URL.revokeObjectURL(s.url);
   outbox.remove(s.key).catch(() => {});
 }
 // Originalen sparas innan något annat görs med dem, det går fort. Förminskning och sändning kommer efter
@@ -412,13 +413,41 @@ async function addPhotos(files) {
   }
   await sendPhotos();
 }
+// En anteckning (Drack ute) med sin bild. draft: inte klar än och ska inte skickas.
+// Skrivs i tur och ordning, så att en äldre text aldrig hamnar ovanpå en nyare
+function keepNote(s) {
+  clearTimeout(s.timer);
+  s.timer = 0;
+  return s.writing = Promise.resolve(s.writing).catch(() => {}).then(async () => {
+    if (s.gone) return;
+    try {
+      await outbox.put({ key: s.key, name: s.name, time: s.time, type: s.file?.type, data: s.file && await s.file.arrayBuffer(),
+        small: s.small, note: s.note, draft: s.draft });
+      s.saved = true;
+    } catch (e) { s.saved = false; throw e; }
+    if (s.gone) await outbox.remove(s.key);
+  });
+}
+async function sendNote(s) {
+  let note = s.note;
+  const name = `${s.key}.jpg`, sure = (done) => { if (done?.photo !== name) throw temporary(new Error("Oväntat svar")); return done; };
+  sure(await api(`photo?key=${s.key}`, "POST", s.small ? s.file : await shrink(s.file), 90000));
+  s.sent = sure(await api("notes", "POST", { ...note, photo: name }, 30000)).id;
+  while (s.sent && !s.gone && s.note !== note) { // ändrades under tiden
+    note = s.note;
+    sure(await api(`notes/${s.sent}`, "PUT", note, 30000));
+  }
+  if (s.sent && s.gone) await api(`queue/${s.sent}`, "DELETE"); // togs bort under tiden
+}
 async function restorePhotos() {
   const found = [];
   for (const key of await outbox.keys()) {
     const photo = await outbox.get(key);
     if (photo && !sending.some((s) => s.key === key))
-      found.push({ time: photo.time, item: unsent(key, new Blob([photo.data], { type: photo.type }), photo.name, { ready: true, saved: true, count: photo.count ?? 1 }) });
+      found.push({ time: photo.time, item: unsent(key, photo.data && new Blob([photo.data], { type: photo.type }), photo.name,
+        { ready: true, saved: true, count: photo.count ?? 1, time: photo.time, small: photo.small, note: photo.note, draft: photo.draft }) });
   }
+  if (found.some((f) => f.item.draft)) toast("Du har en påbörjad anteckning under Druckit.");
   sending.unshift(...found.sort((a, b) => a.time - b.time).map((f) => f.item));
   await sendPhotos();
 }
@@ -426,12 +455,12 @@ async function sendPhotos() {
   showQueue();
   if (isSending) return;
   isSending = true;
-  for (let s; (s = sending.find((x) => x.ready && !x.error && !x.wait));) {
+  for (let s; (s = sending.find((x) => x.ready && !x.draft && !x.error && !x.wait));) {
     try {
       // Nyckeln gör att samma bild aldrig hamnar två gånger i kön, även om svaret försvann på vägen
-      const done = await api(`queue?key=${s.key}&count=${s.count}`, "POST", await shrink(s.file), 90000);
-      if (done?.photo !== `${s.key}.jpg`) throw temporary(new Error("Oväntat svar")); // t.ex. en inloggningssida
-      if (done.id && done.count !== s.count) await api(`queue/${done.id}`, "PUT", { count: s.count }); // ändrades under tiden
+      const done = s.note ? await sendNote(s) : await api(`queue?key=${s.key}&count=${s.count}`, "POST", await shrink(s.file), 90000);
+      if (!s.note && done?.photo !== `${s.key}.jpg`) throw temporary(new Error("Oväntat svar")); // t.ex. en inloggningssida
+      if (done?.id && done.count !== s.count) await api(`queue/${done.id}`, "PUT", { count: s.count }); // ändrades under tiden
       drop(s);
       await loadQueue().catch(() => {});
     } catch (e) {
@@ -454,11 +483,21 @@ async function removeQueued(q) {
 }
 // Drucket ute: bildanteckningar som väntar på att vinet köps
 function showNotes() {
-  const state = JSON.stringify(notes);
+  const left = sending.filter((s) => s.note);
+  const state = JSON.stringify([notes, left.map((s) => [s.key, s.url, s.note, s.draft, s.error, s.wait, s.saved])]);
   if (state === notesShown) return;
   notesShown = state;
-  $("notes-list").hidden = !notes.length;
-  $("notes").replaceChildren(...[...notes].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id).map((q) =>
+  $("notes-list").hidden = !notes.length && !left.length;
+  if (left.length) $("log-empty").textContent = "";
+  $("notes").replaceChildren(...left.toReversed().map((s) =>
+    h("li", {}, h("button", { type: "button", className: "item", onclick: () => openUnsent(s) },
+      s.url ? h("img", { className: "pic", src: s.url, alt: "" }) : h("span", { className: "pic", ariaHidden: "true" }),
+      h("span", { className: "txt" },
+        h("span", { className: "title" }, "Bildanteckning"),
+        h("span", { className: "sub" }, drunk({ ...s.note, out: 1 })),
+        h("span", { className: "sub" }, s.draft ? "Inte klar, tryck för att fortsätta" : s.error ? `${s.error} Tryck för att rätta.`
+          : !s.saved ? "Inte sparad i telefonen" : s.wait ? "Sparad i telefonen, skickas när nätet är tillbaka" : "Sparad i telefonen, väntar på att skickas"),
+        s.note.note ? h("span", { className: "quote" }, s.note.note) : null)))), ...[...notes].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id).map((q) =>
     h("li", {}, h("button", { type: "button", className: "item", onclick: () => openNote(q) }, picture(q),
       h("span", { className: "txt" },
         h("span", { className: "title" }, q.found ? full(q.found) : "Bildanteckning"),
@@ -937,18 +976,19 @@ for (const k of ["drink_from", "drink_to"])
 function setRating(value) {
   rating = value;
   $("rating").replaceChildren(...[1, 2, 3, 4, 5].map((n) => {
-    const b = h("button", { type: "button", onclick: () => { setRating(n === rating ? null : n); $("rating").children[n - 1].focus(); } }, `${n}`);
+    const b = h("button", { type: "button", onclick: () => { setRating(n === rating ? null : n); $("rating").children[n - 1].focus(); noteChanged(); } }, `${n}`);
     b.setAttribute("aria-pressed", n === value);
     b.setAttribute("aria-label", `${n} av 5`);
     return b;
   }));
 }
-// Samma ruta för en flaska hemifrån (w) och för något som dracks ute: ny, sparad (note) eller på ett vin (tasting)
-function openDrink(w, tasting, note = null) {
-  const out = !w || !!tasting?.out, old = tasting ?? note;
-  drinking = { w, tasting, note, out, blob: null, photo: null };
+// Samma ruta för en flaska hemifrån (w) och för något som dracks ute: ny, sparad (note), på ett vin (tasting)
+// eller osänd (left), som bara finns i telefonen
+function openDrink(w, tasting, note = null, left = null) {
+  const out = !w || !!tasting?.out, old = tasting ?? note ?? left?.note;
+  drinking = { w, tasting, note, out, left };
   const f = $("drink-form").elements;
-  $("drink-title").textContent = old ? "Ändra anteckning" : w ? "Drack en" : "Drack ute";
+  $("drink-title").textContent = old && !left?.draft ? "Ändra anteckning" : w ? "Drack en" : "Drack ute";
   $("drink-wine").textContent = w ? full(w) : note?.found ? full(note.found) : "";
   $("drink-wine").hidden = !$("drink-wine").textContent;
   f.note.value = old?.note ?? "";
@@ -957,8 +997,8 @@ function openDrink(w, tasting, note = null) {
   setRating(old?.rating ?? null);
   $("note-label").textContent = out ? "Vad drack du det till?" : "Anteckning (frivilligt)";
   $("place-label").hidden = !out;
-  $("drink-pick").hidden = !!(w || note);
-  showSnap(out && old ? `api/photo/${note?.photo ?? tasting.out_photo}` : "");
+  $("drink-pick").hidden = !!(w || note || (left && !left.draft));
+  showSnap(left ? left.file && URL.createObjectURL(left.file) : out && old ? `api/photo/${note?.photo ?? tasting.out_photo}` : "");
   $("undo").hidden = !old;
   $("undo").textContent = out ? "Ta bort anteckningen" : "Ta bort och lägg tillbaka flaskan";
   $("buy").hidden = !note;
@@ -968,31 +1008,81 @@ function openDrink(w, tasting, note = null) {
   $("drink").scrollTop = 0;
 }
 const openNote = (note = null) => openDrink(null, null, note);
+function openUnsent(s) {
+  if (s.error) Object.assign(s, { error: "", draft: true }); // går att rätta, t.ex. med en annan bild
+  openDrink(null, null, null, s);
+}
+// Utkastet till en ny anteckning sparas i telefonen från första bilden eller ordet
+function draft() {
+  if (!drinking.left) {
+    drinking.left = unsent(newKey(), null, "Drack ute", { ready: true, draft: true, time: Date.now(), note: drinkValues() });
+    sending.push(drinking.left);
+  }
+  return drinking.left;
+}
+function noteChanged() {
+  const { w, note, left } = drinking, values = drinkValues();
+  if (w || note || (left && !left.draft) || (!left && !values.note && !values.place && !values.rating)) return;
+  const s = draft();
+  s.note = values;
+  clearTimeout(s.timer);
+  s.timer = setTimeout(() => keepNote(s).catch((e) => console.error("Utkastet kunde inte sparas i telefonen", e)), 300);
+}
+function setPhoto(s, file, small) {
+  if (s.url) URL.revokeObjectURL(s.url);
+  Object.assign(s, { file, small, url: file ? URL.createObjectURL(file) : "" });
+  return keepNote(s).catch((e) => console.error("Bilden kunde inte sparas i telefonen", e));
+}
 function showSnap(src) {
   if ($("snap").src.startsWith("blob:")) URL.revokeObjectURL($("snap").src);
   $("snap").hidden = !src;
   if (src) zoomable($("snap"), src).src = src; else $("snap").removeAttribute("src");
 }
 async function snap(file) {
-  const now = drinking;
+  const now = drinking, s = draft(), old = [s.file, s.small], run = s.snapping = {};
   $("drink-error").textContent = "";
+  setPhoto(s, file, false); // originalet först, förminskningen tar tid
   try {
     const blob = await shrink(file);
-    if (now !== drinking) return;
-    Object.assign(now, { blob, photo: null });
-    showSnap(URL.createObjectURL(blob));
-  } catch (e) { if (now === drinking) $("drink-error").textContent = e.message; }
+    if (s.gone || s.snapping !== run) return;
+    setPhoto(s, blob, true);
+    if (now === drinking) showSnap(URL.createObjectURL(blob));
+  } catch (e) {
+    if (s.gone || s.snapping !== run || !s.draft) return;
+    setPhoto(s, ...old);
+    if (now === drinking) $("drink-error").textContent = e.message;
+  }
 }
 const drinkValues = () => {
   const f = $("drink-form").elements;
   return { rating, note: f.note.value, place: f.place.value, date: f.date.value || null };
 };
 async function saveNote() {
-  const now = drinking;
-  if (now.note) return api(`notes/${now.note.id}`, "PUT", drinkValues());
-  if (!now.blob) throw new Error("Ta eller välj en bild först.");
-  now.photo ??= (await api("photo", "POST", now.blob)).photo; // laddas inte upp igen om nästa steg misslyckas
-  return api("notes", "POST", { ...drinkValues(), photo: now.photo });
+  const { note, left: s } = drinking;
+  if (note) return api(`notes/${note.id}`, "PUT", drinkValues());
+  if (!s?.file) throw new Error("Ta eller välj en bild först.");
+  if (s.gone) return s.sent && api(`notes/${s.sent}`, "PUT", drinkValues()); // hann skickas medan rutan var öppen
+  const old = { note: s.note, draft: s.draft };
+  Object.assign(s, { note: drinkValues(), draft: false, wait: false });
+  try { await keepNote(s); } catch {
+    // Utan plats i telefonen får rutan vara öppen tills anteckningen har kommit fram
+    s.draft = true;
+    try { await sendNote(s); } catch (e) {
+      if (!old.draft) Object.assign(s, old);
+      throw new Error(`Telefonen kunde inte spara anteckningen. Håll rutan öppen och försök igen. ${e.message}`);
+    }
+    drop(s);
+  }
+}
+// Det som har skrivits kastas bara om man säger ja
+function closeDrink() {
+  const s = drinking.left;
+  if (s?.draft && !s.gone) {
+    const { note, place, rating } = s.note;
+    if ((s.file || note || place || rating) && !confirm("Kasta anteckningen? Bilden och texten går inte att få tillbaka.")) return;
+    drop(s);
+  }
+  $("drink").close();
 }
 async function undo(wid, tid) {
   await api(`tastings/${tid}`, "DELETE");
@@ -1010,9 +1100,14 @@ $("drink-form").onsubmit = async (e) => {
     if (!w) {
       await saveNote();
       $("drink").close();
+      if (!note) {
+        sendPhotos();
+        toast("Sparat under Vill köpa");
+        await view("log").catch(() => {}); // utan nät finns anteckningen ändå i listan
+        return;
+      }
       await refresh();
-      if (!note) await view("log");
-      return toast(note ? "Ändringen är sparad" : "Sparat under Vill köpa");
+      return toast("Ändringen är sparad");
     }
     const t = tasting ? await api(`tastings/${tasting.id}`, "PUT", body) : await api(`wines/${w.id}/drink`, "POST", body);
     $("drink").close();
@@ -1041,9 +1136,15 @@ $("note-again").onclick = async () => {
 };
 $("undo").onclick = async () => {
   if (drinking.out && !confirm("Ta bort anteckningen och bilden? Det går inte att ångra.")) return;
+  const s = drinking.left, id = drinking.note?.id ?? (s?.gone && s.sent);
   try {
-    if (drinking.note) {
-      await api(`queue/${drinking.note.id}`, "DELETE");
+    if (s && !s.gone) {
+      drop(s);
+      $("drink").close();
+      return toast("Anteckningen är borttagen");
+    }
+    if (id) {
+      await api(`queue/${id}`, "DELETE");
       $("drink").close();
       await refresh();
       return toast("Anteckningen är borttagen");
@@ -1061,7 +1162,14 @@ $("edit").addEventListener("close", () => { reading++; });
 $("add").onclick = () => openEdit();
 $("out").onclick = () => openNote();
 $("out-add").onclick = () => { $("edit").close(); openNote(); };
-$("drink").addEventListener("close", () => showSnap(""));
+$("drink").addEventListener("close", () => { showSnap(""); showQueue(); });
+$("drink").addEventListener("cancel", (e) => { e.preventDefault(); closeDrink(); });
+$("drink").querySelector("[data-close]").onclick = closeDrink;
+$("drink-form").oninput = noteChanged;
+// Appen kan stängas när som helst efter att den har lagts undan
+const keepNow = () => { const s = drinking?.left; if (s?.timer) keepNote(s).catch(() => {}); };
+window.addEventListener("pagehide", keepNow);
+document.addEventListener("visibilitychange", () => { if (document.hidden) keepNow(); });
 for (const input of $("drink-pick").querySelectorAll("input"))
   input.onchange = () => { const [file] = input.files; input.value = ""; if (file) snap(file); };
 $("again").onclick = analyze;

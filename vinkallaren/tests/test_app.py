@@ -368,6 +368,22 @@ def test_notes(conf):
         assert api.get(f"/api/photo/{c['photo']}").status_code == 404
 
 
+def test_note_sent_twice(conf):
+    key = "b" * 32
+    with TestClient(main.create_app(conf, allowed=(), read_label=lambda *_: FOUND)) as api:
+        photo = api.post(f"/api/photo?key={key}", content=JPEG).json()["photo"]
+        assert photo == f"{key}.jpg"
+        assert api.post("/api/photo?key=x", content=JPEG).status_code == 422
+        a = api.post("/api/notes", json={"photo": photo, "note": "Lamm", "date": "2026-12-01"}).json()
+        api.post(f"/api/photo?key={key}", content=JPEG)
+        b = api.post("/api/notes", json={"photo": photo, "note": "Ost", "rating": 4}).json()
+        assert (b["id"], b["note"], b["rating"], b["date"]) == (a["id"], "Ost", 4, "2026-12-01")
+        assert len(settle(api)) == 1
+        api.post(f"/api/wines?queue={a['id']}", json=BAROLO | {"photo": photo})
+        assert api.post("/api/notes", json={"photo": photo, "note": "Ost"}).json() == {"photo": photo}
+        assert settle(api) == []
+
+
 def test_notes_without_key(tmp_path):
     with TestClient(main.create_app(settings.Settings(data=tmp_path, api_key=""), allowed=())) as api:
         photo = api.post("/api/photo", content=JPEG).json()["photo"]
