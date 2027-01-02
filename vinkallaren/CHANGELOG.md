@@ -1,5 +1,9 @@
 # Ändringar
 
+## 1.5.1
+- **Lägg till** fyller på kön direkt när du står i **Kö**, med kameran eller flera bilder på en gång
+- Tryck på en bild för att öppna den i helskärm, nyp eller dubbeltryck för att zooma. Det fungerar i kön, på vinets sida, i formuläret och i **Drack ute**
+
 ## 1.5.0
 - **Drack ute:** spara en snabb bild med vad du drack vinet till, betyg och plats. Den hamnar under **Vill köpa** i **Druckit**, och blir historik på vinet när du har köpt det och lagt in det på riktigt
 - Säkerhetskopiera före uppdateringen om du vill kunna gå tillbaka. Databasen fungerar inte med äldre versioner efteråt

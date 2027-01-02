@@ -41,6 +41,9 @@ Fota med telefonens vanliga kamera, en bild per vin. Det fungerar utan internet.
 2. Håll sidan öppen tills alla är skickade. Därefter läser appen etiketterna på egen hand.
 3. Öppna fliken **Kö**, tryck på en bild, kontrollera uppgifterna och spara.
 
+Står du redan i **Kö** lägger **Lägg till** nya bilder direkt i kön. Tryck på en bild för att öppna den i
+helskärm, och nyp eller dubbeltryck för att zooma.
+
 Inget blir ett vin förrän du har sparat det. Bilden försvinner ur kön när vinet är sparat.
 
 ## Fotomall
