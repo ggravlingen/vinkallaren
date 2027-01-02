@@ -11,17 +11,30 @@
 <header>
   <div class="wrap top">
     <nav aria-label="Sidor">
-      <button type="button" data-view="home">Hemma</button>
+      <button type="button" data-view="start" id="start-tab">Start<span id="badge" hidden></span></button>
+      <button type="button" data-view="home">Viner</button>
       <button type="button" data-view="log">Druckit</button>
-      <button type="button" data-view="queue" id="queue-tab" hidden></button>
     </nav>
     <button type="button" id="add" class="primary">Lägg till</button>
     <label class="button primary" id="add-queue" hidden>Lägg till<input type="file" accept="image/*" multiple aria-label="Lägg till bilder i kön"></label>
   </div>
 </header>
 <main>
-  <section id="home">
-    <div id="overview" hidden><p id="summary"></p><button type="button" id="stats-open" class="quiet">Statistik</button></div>
+  <section id="start">
+    <form id="find" class="row" role="search" hidden>
+      <input type="search" id="eat" placeholder="Sök maträtt, vin eller druva" aria-label="Sök maträtt, vin eller druva" enterkeyhint="search">
+      <button>Sök</button>
+    </form>
+    <ul id="todo" class="list"></ul>
+    <div id="meal"></div>
+    <div id="soon"></div>
+    <div id="overview" hidden>
+      <h2 class="group">Källaren<button type="button" id="stats-open" class="quiet">Statistik</button></h2>
+      <div class="card"><p id="summary"></p><dl id="cellar" class="numbers"></dl></div>
+    </div>
+    <p class="empty" id="start-empty" role="status"></p>
+  </section>
+  <section id="home" hidden>
     <div id="tools">
       <input type="search" id="q" placeholder="Sök vin, druva eller maträtt" aria-label="Sök vin, druva eller maträtt">
       <div class="row">
@@ -53,6 +66,8 @@
     <p class="export">Spara en kopia: <a href="api/export/viner.csv" download>viner</a>, <a href="api/export/druckit.csv" download>druckit</a> (CSV)</p>
   </section>
   <section id="queue" hidden>
+    <button type="button" id="queue-back" class="quiet">‹ Tillbaka</button>
+    <h2>Kö</h2>
     <p id="queue-info" role="status"></p>
     <ul id="queued" class="list"></ul>
   </section>
